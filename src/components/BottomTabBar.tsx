@@ -54,7 +54,7 @@ export default function BottomTabBar({ activeTab, onChangeTab }: BottomTabBarPro
           onPress={() => onChangeTab('history')}
         />
         <TabButton
-          label="Juego"
+          label="Jugar"
           emoji="🎮"
           isActive={activeTab === 'game'}
           onPress={() => onChangeTab('game')}

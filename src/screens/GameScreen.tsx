@@ -1,8 +1,6 @@
-import { LinearGradient } from 'expo-linear-gradient';
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  GestureResponderEvent,
-  LayoutChangeEvent,
+  Animated,
   Platform,
   Pressable,
   ScrollView,
@@ -14,966 +12,374 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import InfoButton from '../components/InfoButton';
-import LevelSelector from '../components/game/LevelSelector';
-import SkinSelector from '../components/game/SkinSelector';
-import Thermos from '../components/game/Thermos';
+import VillageTile from '../components/game/VillageTile';
+import WaterAvatar, { getAvatarDefinition, VILLAGE_AVATARS } from '../components/game/WaterAvatar';
 import { colors } from '../constants/colors';
-import { GAME } from '../constants/game';
-import { getLevel, getSkin, LEVELS, SKINS, STARS_PER_LEVEL, ThermosSkin } from '../constants/gameThemes';
-import { INFO } from '../constants/info';
+import {
+  analyzeBoard,
+  hasVerifiedSolution,
+  isRotatable,
+  LEVELS,
+  VillageLevel,
+} from '../constants/villageGame';
 import {
   EMPTY_GAME_DATA,
   GameData,
   getGameData,
-  saveGameResult,
   saveGameSelection,
+  saveLevelCompletion,
 } from '../storage/gameStorage';
 
-type GameStatus = 'ready' | 'playing' | 'over';
+type GameStatus = 'ready' | 'won';
 
-interface FallingItem {
-  id: number;
-  kind: 'drop' | 'bomb';
-  x: number;
-  y: number;
-  speedFactor: number;
-  spin: number;
+function formatLevelNumber(level: VillageLevel) {
+  return `Nivel ${level.id}`;
 }
 
-type EffectKind = 'splash' | 'boom' | 'star' | 'level';
-
-interface Effect {
-  id: number;
-  kind: EffectKind;
-  x: number;
-  y: number;
-  bornAt: number;
-}
-
-/** Estado "vivo" de la partida: se muta en cada cuadro sin pasar por React. */
-interface GameState {
-  items: FallingItem[];
-  effects: Effect[];
-  thermosX: number;
-  targetX: number;
-  score: number;
-  stars: number;
-  dropsCaught: number;
-  bombsHit: number;
-  elapsed: number;
-  spawnTimerMs: number;
-  nextId: number;
-  shakeUntil: number;
-  levelAnnounced: boolean;
-  keys: { left: boolean; right: boolean };
-}
-
-interface GameResult {
-  score: number;
-  stars: number;
-  isRecord: boolean;
-  levelCompleted: boolean;
-  nextLevelId: number | null;
-  newSkins: ThermosSkin[];
-}
-
-function createGameState(width: number): GameState {
-  return {
-    items: [],
-    effects: [],
-    thermosX: width / 2,
-    targetX: width / 2,
-    score: 0,
-    stars: 0,
-    dropsCaught: 0,
-    bombsHit: 0,
-    elapsed: 0,
-    spawnTimerMs: 600,
-    nextId: 1,
-    shakeUntil: 0,
-    levelAnnounced: false,
-    keys: { left: false, right: false },
-  };
-}
-
-const EFFECT_DURATION: Record<EffectKind, number> = { splash: 0.7, boom: 0.8, star: 1, level: 2 };
-const THERMOS_BOTTOM_MARGIN = 10;
-const HUD_HEIGHT = 46;
-
-/** Posiciones fijas de las decoraciones de fondo (en % del área). */
-const DECORATION_SPOTS = [
-  { left: '8%', top: '22%', size: 26 },
-  { left: '78%', top: '30%', size: 32 },
-  { left: '50%', top: '52%', size: 20 },
-  { left: '18%', top: '66%', size: 28 },
-] as const;
-
-function formatGameDate(timestamp: number): string {
-  const d = new Date(timestamp);
-  const pad = (n: number) => `${n}`.padStart(2, '0');
-  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} · ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
-/**
- * Pestaña de juego: "Llena el termo".
- *
- * Caen gotas y bombas; el jugador mueve el termo (dedo, mouse o flechas)
- * para atrapar las gotas. Cada gota suma 10 puntos y llena el termo; cada
- * 100 puntos se gana una estrella ⭐. Con 3 bombas la partida termina.
- *
- * Hay 6 niveles con temática propia: cada uno se completa al juntar 10
- * estrellas jugando en él y desbloquea el siguiente, que es más rápido.
- * Las skins del termo se desbloquean con el total de estrellas.
- *
- * El ciclo del juego corre con requestAnimationFrame y guarda el estado en
- * una ref; solo forzamos un render por cuadro para dibujar las posiciones.
- */
 export default function GameScreen() {
-  const { height: windowHeight } = useWindowDimensions();
-  const areaHeight = Math.max(340, Math.min(520, windowHeight * 0.58));
-
-  const [status, setStatus] = useState<GameStatus>('ready');
-  const [, setFrame] = useState(0);
+  const { width: windowWidth } = useWindowDimensions();
   const [gameData, setGameData] = useState<GameData>(EMPTY_GAME_DATA);
-  const [lastResult, setLastResult] = useState<GameResult | null>(null);
+  const [selectedLevel, setSelectedLevel] = useState(1);
+  const [rotations, setRotations] = useState<number[]>(() => LEVELS[0].tiles.map((tile) => tile.initialRotation));
+  const [moveCount, setMoveCount] = useState(0);
+  const [status, setStatus] = useState<GameStatus>('ready');
+  const [focusedTile, setFocusedTile] = useState<number | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const completionSaved = useRef<number | null>(null);
+  const flowPulse = useRef(new Animated.Value(0)).current;
 
-  const areaWidthRef = useRef(0);
-  const gameRef = useRef<GameState>(createGameState(0));
-  const gameDataRef = useRef(gameData);
-  gameDataRef.current = gameData;
-
-  const level = getLevel(gameData.selectedLevel);
-  const selectedSkin = getSkin(gameData.selectedSkin);
-  // Si la skin guardada ya no está desbloqueada (p. ej. tras borrar datos), usamos la clásica.
-  const skin = gameData.totalStars >= selectedSkin.starsRequired ? selectedSkin : SKINS[0];
-  const levelRef = useRef(level);
-  levelRef.current = level;
+  const level = LEVELS.find((candidate) => candidate.id === selectedLevel) ?? LEVELS[0];
+  const boardSize = Math.min(560, Math.max(280, windowWidth - 28));
+  const analysis = useMemo(() => analyzeBoard(level, rotations), [level, rotations]);
+  const avatar = getAvatarDefinition(gameData.equippedAvatar);
+  const rewardAvatar = VILLAGE_AVATARS[level.id - 1];
+  const flowOpacity = flowPulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.08, 0.36, 0.08] });
 
   useEffect(() => {
-    getGameData().then(setGameData);
+    getGameData().then((stored) => {
+      setGameData(stored);
+      setSelectedLevel(stored.selectedLevel);
+      setIsLoading(false);
+    });
   }, []);
 
-  const handleLayout = (event: LayoutChangeEvent) => {
-    const width = event.nativeEvent.layout.width;
-    areaWidthRef.current = width;
-    if (status !== 'playing') {
-      gameRef.current.thermosX = width / 2;
-      gameRef.current.targetX = width / 2;
-      setFrame((f) => f + 1);
-    }
-  };
-
-  const selectLevel = useCallback((levelId: number) => {
-    setGameData((current) => ({ ...current, selectedLevel: levelId }));
-    setLastResult(null);
+  useEffect(() => {
+    setRotations(level.tiles.map((tile) => tile.initialRotation));
+    setMoveCount(0);
     setStatus('ready');
-    saveGameSelection({ selectedLevel: levelId });
-  }, []);
+    setFocusedTile(null);
+    completionSaved.current = null;
+  }, [level]);
 
-  const selectSkin = useCallback((skinId: string) => {
-    setGameData((current) => ({ ...current, selectedSkin: skinId }));
-    saveGameSelection({ selectedSkin: skinId });
-  }, []);
-
-  const startGame = useCallback(() => {
-    gameRef.current = createGameState(areaWidthRef.current);
-    setLastResult(null);
-    setStatus('playing');
-  }, []);
-
-  const goToNextLevel = useCallback(
-    (levelId: number) => {
-      selectLevel(levelId);
-      startGame();
-    },
-    [selectLevel, startGame],
-  );
-
-  const finishGame = useCallback(async () => {
-    const g = gameRef.current;
-    const before = gameDataRef.current;
-    const levelId = levelRef.current.id;
-    const levelStarsBefore = before.levelStars[levelId] ?? 0;
-    const levelCompleted = levelStarsBefore < STARS_PER_LEVEL && levelStarsBefore + g.stars >= STARS_PER_LEVEL;
-
-    setLastResult({
-      score: g.score,
-      stars: g.stars,
-      isRecord: g.score > before.bestScore && g.score > 0,
-      levelCompleted,
-      nextLevelId: levelCompleted && levelId < LEVELS.length ? levelId + 1 : null,
-      newSkins: SKINS.filter(
-        (s) => s.starsRequired > before.totalStars && s.starsRequired <= before.totalStars + g.stars,
-      ),
-    });
-    setStatus('over');
-    const updated = await saveGameResult({
-      score: g.score,
-      stars: g.stars,
-      dropsCaught: g.dropsCaught,
-      level: levelId,
-    });
-    setGameData(updated);
-  }, []);
-
-  // ── Ciclo principal del juego ───────────────────────────────────────────
   useEffect(() => {
-    if (status !== 'playing') return;
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(flowPulse, { toValue: 1, duration: 1150, useNativeDriver: true }),
+        Animated.timing(flowPulse, { toValue: 0, duration: 1150, useNativeDriver: true }),
+      ]),
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [flowPulse]);
 
-    let rafId = 0;
-    let last: number | null = null;
+  const rotateTile = useCallback(
+    (index: number) => {
+      const candidate = level.tiles[index];
+      if (!candidate || !isRotatable(candidate.kind) || status === 'won') return;
 
-    const step = (now: number) => {
-      const dt = last === null ? 0 : Math.min((now - last) / 1000, 0.05);
-      last = now;
+      const nextRotations = rotations.map((rotation, candidateIndex) =>
+        candidateIndex === index ? (rotation + 1) % 4 : rotation,
+      );
+      setRotations(nextRotations);
+      setMoveCount((count) => count + 1);
 
-      const g = gameRef.current;
-      const theme = levelRef.current;
-      const width = areaWidthRef.current;
-      const half = GAME.thermosWidth / 2;
-      g.elapsed += dt;
-
-      // Movimiento del termo (teclado + seguimiento suave del dedo/mouse)
-      if (g.keys.left) g.targetX -= GAME.keyboardSpeed * dt;
-      if (g.keys.right) g.targetX += GAME.keyboardSpeed * dt;
-      g.targetX = Math.max(half, Math.min(width - half, g.targetX));
-      g.thermosX += (g.targetX - g.thermosX) * Math.min(1, dt * 18);
-
-      // Aparición de gotas y bombas: cada vez más seguido y con más bombas
-      g.spawnTimerMs -= dt * 1000;
-      if (g.spawnTimerMs <= 0 && width > 0) {
-        const bombChance = Math.min(GAME.maxBombChance, GAME.startBombChance + g.elapsed * GAME.bombChancePerSecond);
-        const margin = GAME.itemSize / 2;
-        g.items.push({
-          id: g.nextId++,
-          kind: Math.random() < bombChance ? 'bomb' : 'drop',
-          x: margin + Math.random() * (width - margin * 2),
-          y: HUD_HEIGHT - GAME.itemSize,
-          speedFactor: 0.85 + Math.random() * 0.35,
-          spin: (Math.random() - 0.5) * 120,
-        });
-        const spawnMs = Math.max(GAME.minSpawnMs, GAME.startSpawnMs - g.elapsed * GAME.spawnMsPerSecond);
-        g.spawnTimerMs = spawnMs / theme.speedMultiplier;
-      }
-
-      // Caída y colisiones con la boca del termo
-      const fallSpeed =
-        Math.min(GAME.maxFallSpeed, GAME.startFallSpeed + g.elapsed * GAME.fallSpeedPerSecond) * theme.speedMultiplier;
-      const mouthY = areaHeight - THERMOS_BOTTOM_MARGIN - GAME.thermosHeight;
-      const remaining: FallingItem[] = [];
-
-      for (const item of g.items) {
-        item.y += fallSpeed * item.speedFactor * dt;
-        const bottom = item.y + GAME.itemSize / 2;
-        const caught =
-          bottom >= mouthY &&
-          item.y <= mouthY + 24 &&
-          Math.abs(item.x - g.thermosX) <= half + GAME.itemSize * 0.2;
-
-        if (caught) {
-          if (item.kind === 'drop') {
-            g.score += GAME.pointsPerDrop;
-            g.dropsCaught += 1;
-            g.effects.push({ id: g.nextId++, kind: 'splash', x: item.x, y: mouthY - 10, bornAt: g.elapsed });
-            if (g.score % GAME.pointsPerStar === 0) {
-              g.stars += 1;
-              g.effects.push({ id: g.nextId++, kind: 'star', x: g.thermosX, y: mouthY - 50, bornAt: g.elapsed });
-
-              const levelStarsBefore = gameDataRef.current.levelStars[theme.id] ?? 0;
-              if (
-                !g.levelAnnounced &&
-                levelStarsBefore < STARS_PER_LEVEL &&
-                levelStarsBefore + g.stars >= STARS_PER_LEVEL
-              ) {
-                g.levelAnnounced = true;
-                g.effects.push({ id: g.nextId++, kind: 'level', x: width / 2, y: areaHeight * 0.4, bornAt: g.elapsed });
-              }
-            }
-          } else {
-            g.bombsHit += 1;
-            g.shakeUntil = g.elapsed + 0.35;
-            g.effects.push({ id: g.nextId++, kind: 'boom', x: item.x, y: mouthY, bornAt: g.elapsed });
-          }
-        } else if (item.y < areaHeight + GAME.itemSize) {
-          remaining.push(item);
+      const nextAnalysis = analyzeBoard(level, nextRotations);
+      if (nextAnalysis.isComplete) {
+        setStatus('won');
+        if (completionSaved.current !== level.id) {
+          completionSaved.current = level.id;
+          saveLevelCompletion(level.id).then(setGameData);
         }
       }
-      g.items = remaining;
-      g.effects = g.effects.filter((e) => g.elapsed - e.bornAt < EFFECT_DURATION[e.kind]);
+    },
+    [level, rotations, status],
+  );
 
-      if (g.bombsHit >= GAME.maxBombs) {
-        finishGame();
-        return;
-      }
-
-      setFrame((f) => f + 1);
-      rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [status, areaHeight, finishGame]);
-
-  // ── Teclado (solo web): flechas o A/D para mover el termo ──────────────
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
 
-    const setKey = (event: KeyboardEvent, pressed: boolean) => {
-      const key = event.key.toLowerCase();
-      if (key === 'arrowleft' || key === 'a') gameRef.current.keys.left = pressed;
-      else if (key === 'arrowright' || key === 'd') gameRef.current.keys.right = pressed;
-      else return;
-      if (status === 'playing') event.preventDefault();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.key === 'Enter' || event.key === ' ') && focusedTile !== null) {
+        event.preventDefault();
+        rotateTile(focusedTile);
+      }
     };
-    const onDown = (e: KeyboardEvent) => setKey(e, true);
-    const onUp = (e: KeyboardEvent) => setKey(e, false);
-    window.addEventListener('keydown', onDown);
-    window.addEventListener('keyup', onUp);
-    return () => {
-      window.removeEventListener('keydown', onDown);
-      window.removeEventListener('keyup', onUp);
-    };
-  }, [status]);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [focusedTile, rotateTile]);
 
-  const moveToTouch = (event: GestureResponderEvent) => {
-    gameRef.current.targetX = event.nativeEvent.locationX;
-  };
+  const resetBoard = useCallback(() => {
+    setRotations(level.tiles.map((tile) => tile.initialRotation));
+    setMoveCount(0);
+    setStatus('ready');
+    setFocusedTile(null);
+    completionSaved.current = null;
+  }, [level]);
 
-  const g = gameRef.current;
-  const fill = (g.score % GAME.pointsPerStar) / GAME.pointsPerStar;
-  const shakeX = g.elapsed < g.shakeUntil ? Math.sin(g.elapsed * 90) * 7 : 0;
-  const livesLeft = Math.max(GAME.maxBombs - g.bombsHit, 0);
-  const levelStarsSaved = gameData.levelStars[level.id] ?? 0;
-  const levelProgress = Math.min(levelStarsSaved + (status === 'playing' ? g.stars : 0), STARS_PER_LEVEL);
-  const isPlaying = status === 'playing';
+  const changeLevel = useCallback((levelId: number) => {
+    setSelectedLevel(levelId);
+    setStatus('ready');
+    setMoveCount(0);
+    saveGameSelection({ selectedLevel: levelId });
+  }, []);
+
+  const selectLevel = useCallback(
+    (levelId: number) => {
+      const unlocked = levelId === 1 || gameData.completedLevels.includes(levelId - 1);
+      if (unlocked) changeLevel(levelId);
+    },
+    [changeLevel, gameData.completedLevels],
+  );
+
+  const equipAvatar = useCallback(
+    (avatarId: GameData['equippedAvatar']) => {
+      if (!gameData.unlockedAvatars.includes(avatarId) && avatarId !== rewardAvatar.id) return;
+      const updated = { ...gameData, equippedAvatar: avatarId, unlockedAvatars: [...new Set([...gameData.unlockedAvatars, avatarId])] };
+      setGameData(updated);
+      saveGameSelection({ equippedAvatar: avatarId });
+    },
+    [gameData, rewardAvatar.id],
+  );
+
+  const nextLevel = () => changeLevel(level.id < LEVELS.length ? level.id + 1 : 1);
+
+  const boardIsVerified = hasVerifiedSolution(level);
+  const isLastLevel = level.id === LEVELS.length;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
-      <ScrollView contentContainerStyle={styles.content} scrollEnabled={!isPlaying} showsVerticalScrollIndicator={false}>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <View style={styles.titleRow}>
-            <Text style={styles.title}>Juego 🎮</Text>
-            <InfoButton info={INFO.game} />
+          <View style={styles.headerCopy}>
+            <Text style={styles.eyebrow}>MINIJUEGO DE AGUA</Text>
+            <Text style={styles.title}>El pueblo sin agua 💧</Text>
+            <Text style={styles.subtitle}>Gira las tuberías, cierra las fugas y ayuda a las casas.</Text>
           </View>
-          <View style={styles.headerChips}>
-            <View style={styles.chip}>
-              <Text style={styles.chipText}>⭐ {gameData.totalStars}</Text>
-            </View>
-            <View style={styles.chip}>
-              <Text style={styles.chipText}>🏆 {gameData.bestScore}</Text>
-            </View>
+          <View style={styles.avatarHeader}>
+            <WaterAvatar avatarId={avatar.id} size={48} />
+            <Text style={styles.avatarHeaderName}>{avatar.name}</Text>
           </View>
         </View>
 
-        {/* ── Zona de juego ─────────────────────────────────────────── */}
-        <View
-          style={[
-            styles.areaWrap,
-            { height: areaHeight, borderColor: level.accent, transform: [{ translateX: shakeX }] },
-          ]}
-          onLayout={handleLayout}
-        >
-          <LinearGradient colors={level.background} style={StyleSheet.absoluteFill} />
+        <View style={styles.statsRow}>
+          <View style={styles.statChip}><Text style={styles.statValue}>{formatLevelNumber(level)}</Text><Text style={styles.statLabel}>{level.name}</Text></View>
+          <View style={styles.statChip}><Text style={styles.statValue}>{moveCount}</Text><Text style={styles.statLabel}>movimientos</Text></View>
+          <View style={styles.statChip}><Text style={styles.statValue}>{analysis.housesConnected}/{analysis.houseCount}</Text><Text style={styles.statLabel}>casas con agua</Text></View>
+          <View style={styles.statChip}><Text style={[styles.statValue, analysis.leaks.length > 0 && styles.warningText]}>{analysis.leaks.length}</Text><Text style={styles.statLabel}>fugas</Text></View>
+        </View>
 
-          {level.decorations.map((emoji, index) => {
-            const spot = DECORATION_SPOTS[index % DECORATION_SPOTS.length];
-            const bob = Math.sin(g.elapsed * 1.5 + index * 1.7) * 6;
-            return (
-              <Text
-                key={`${level.id}-${index}`}
-                pointerEvents="none"
-                style={[
-                  styles.decoration,
-                  { left: spot.left, top: spot.top, fontSize: spot.size, transform: [{ translateY: bob }] },
-                ]}
-              >
-                {emoji}
-              </Text>
-            );
-          })}
-          <View pointerEvents="none" style={[styles.floor, { backgroundColor: level.floor }]} />
-
-          {/* HUD: puntos, avance del nivel y vidas */}
-          <View pointerEvents="none" style={styles.hud}>
-            <View style={styles.hudBlock}>
-              <Text style={styles.hudValue}>{g.score}</Text>
-              <Text style={styles.hudLabel}>pts</Text>
+        <View style={styles.boardCard}>
+          <View style={styles.boardCardHeader}>
+            <View>
+              <Text style={styles.cardTitle}>{level.name}</Text>
+              <Text style={styles.cardHint}>{level.subtitle}</Text>
             </View>
-            <View style={styles.hudCenter}>
-              <Text style={styles.hudLevel} numberOfLines={1}>
-                {level.emoji} Nivel {level.id}
-              </Text>
-              <View style={styles.hudTrack}>
-                <View style={[styles.hudFill, { width: `${(levelProgress / STARS_PER_LEVEL) * 100}%` }]} />
-              </View>
-              <Text style={styles.hudLevelStars}>
-                ⭐ {levelProgress}/{STARS_PER_LEVEL}
-                {isPlaying && g.stars > 0 ? `  (+${g.stars})` : ''}
-              </Text>
-            </View>
-            <View style={[styles.hudBlock, styles.hudRight]}>
-              <Text style={styles.hudLives}>
-                {'❤️'.repeat(livesLeft)}
-                {'🖤'.repeat(GAME.maxBombs - livesLeft)}
-              </Text>
-            </View>
+            <Pressable onPress={resetBoard} style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}>
+              <Text style={styles.resetButtonText}>↻ Reiniciar</Text>
+            </Pressable>
           </View>
 
-          {g.items.map((item) => (
-            <Text
-              key={item.id}
-              pointerEvents="none"
+          <View style={styles.boardRegion}>
+            <View
               style={[
-                styles.item,
+                styles.board,
                 {
-                  left: item.x - GAME.itemSize / 2,
-                  top: item.y - GAME.itemSize / 2,
-                  transform: [{ rotate: `${item.kind === 'bomb' ? item.spin * g.elapsed : 0}deg` }],
+                  width: boardSize,
+                  height: boardSize,
+                  backgroundColor: level.ground,
+                  borderColor: level.accent,
                 },
               ]}
             >
-              {item.kind === 'drop' ? level.dropEmoji : level.bombEmoji}
-            </Text>
-          ))}
+              {level.tiles.map((tile, index) => {
+                const leakDirections = analysis.leaks.filter((leak) => leak.index === index).map((leak) => leak.direction);
+                return (
+                  <View key={`${level.id}-${index}`} style={[styles.tileBox, { width: `${100 / level.gridSize}%`, height: `${100 / level.gridSize}%` }]}>
+                    <VillageTile
+                      tile={tile}
+                      rotation={rotations[index] ?? tile.initialRotation}
+                      connected={analysis.connected[index]}
+                      connectedPorts={analysis.connectedPorts[index]}
+                      leakDirections={leakDirections}
+                      flowOpacity={flowOpacity}
+                      onPress={() => {
+                        setFocusedTile(index);
+                        rotateTile(index);
+                      }}
+                      onFocus={() => setFocusedTile(index)}
+                    />
+                  </View>
+                );
+              })}
+            </View>
 
-          <View
-            pointerEvents="none"
-            style={[styles.thermosWrap, { left: g.thermosX - GAME.thermosWidth / 2, bottom: THERMOS_BOTTOM_MARGIN }]}
-          >
-            <Thermos skin={skin} fill={fill} />
+            {status === 'won' && (
+              <View style={styles.victoryOverlay}>
+                <View style={styles.victoryCard}>
+                  <Text style={styles.victoryEmoji}>🎉</Text>
+                  <Text style={styles.victoryTitle}>¡Pueblo conectado!</Text>
+                  <Text style={styles.victoryMessage}>{level.name} completado en {moveCount} movimientos.</Text>
+                  <WaterAvatar avatarId={rewardAvatar.id} size={76} celebrating />
+                  <Text style={styles.rewardTitle}>Desbloqueaste a {rewardAvatar.name}</Text>
+                  <Text style={styles.rewardDetail}>{rewardAvatar.detail}</Text>
+                  <View style={styles.victoryButtons}>
+                    <Pressable onPress={() => equipAvatar(rewardAvatar.id)} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
+                      <Text style={styles.primaryButtonText}>{gameData.equippedAvatar === rewardAvatar.id ? '✓ Avatar en uso' : 'Usar avatar'}</Text>
+                    </Pressable>
+                    <Pressable onPress={nextLevel} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
+                      <Text style={styles.secondaryButtonText}>{isLastLevel ? 'Siguiente nivel' : 'Siguiente nivel →'}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            )}
           </View>
 
-          {g.effects.map((effect) => {
-            const age = (g.elapsed - effect.bornAt) / EFFECT_DURATION[effect.kind];
-            if (effect.kind === 'level') {
+          <View style={styles.boardFooter}>
+            <Text style={styles.flowText}>{analysis.isComplete ? '¡El agua llegó a todo el pueblo!' : 'El agua avanza solo por conexiones que coinciden.'}</Text>
+            <Text style={styles.keyboardHint}>{Platform.OS === 'web' ? 'En escritorio: enfoca una tubería y usa Enter o Espacio.' : 'Toca una tubería para girarla 90°.'}</Text>
+          </View>
+        </View>
+
+        <View style={styles.legendRow}>
+          <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#168DDB' }]} /><Text style={styles.legendText}>Agua conectada</Text></View>
+          <View style={styles.legendItem}><Text style={styles.legendLeak}>💦</Text><Text style={styles.legendText}>Fuga por cerrar</Text></View>
+          <View style={styles.legendItem}><Text style={styles.legendRock}>🪨</Text><Text style={styles.legendText}>Obstáculo</Text></View>
+        </View>
+
+        <View style={styles.card}>
+          <View style={styles.sectionHeader}>
+            <View><Text style={styles.sectionTitle}>Niveles</Text><Text style={styles.sectionSubtitle}>Completa uno para abrir el siguiente.</Text></View>
+            <Text style={styles.progressBadge}>{gameData.completedLevels.length}/{LEVELS.length}</Text>
+          </View>
+          <View style={styles.levelGrid}>
+            {LEVELS.map((candidate) => {
+              const unlocked = candidate.id === 1 || gameData.completedLevels.includes(candidate.id - 1);
+              const completed = gameData.completedLevels.includes(candidate.id);
+              const selected = candidate.id === level.id;
               return (
-                <View
-                  key={effect.id}
-                  pointerEvents="none"
-                  style={[styles.levelBanner, { top: effect.y - 40, opacity: age < 0.8 ? 1 : (1 - age) * 5 }]}
-                >
-                  <Text style={styles.levelBannerTitle}>🎉 ¡Nivel completado! 🎉</Text>
-                  <Text style={styles.levelBannerText}>Sigue jugando para sumar más estrellas</Text>
-                </View>
-              );
-            }
-            const label = effect.kind === 'splash' ? '+10' : effect.kind === 'boom' ? '💥' : '⭐ +1';
-            return (
-              <Text
-                key={effect.id}
-                pointerEvents="none"
-                style={[
-                  styles.effect,
-                  effect.kind === 'splash' && styles.effectSplash,
-                  effect.kind === 'boom' && styles.effectBoom,
-                  effect.kind === 'star' && styles.effectStar,
-                  {
-                    left: effect.x - 50,
-                    top: effect.y - 30 - age * 40,
-                    opacity: 1 - age,
-                    transform: [{ scale: effect.kind === 'splash' ? 1 : 0.8 + age * 0.8 }],
-                  },
-                ]}
-              >
-                {label}
-              </Text>
-            );
-          })}
-
-          {isPlaying && (
-            <View
-              style={StyleSheet.absoluteFill}
-              onStartShouldSetResponder={() => true}
-              onMoveShouldSetResponder={() => true}
-              onResponderTerminationRequest={() => false}
-              onResponderGrant={moveToTouch}
-              onResponderMove={moveToTouch}
-            />
-          )}
-
-          {status === 'ready' && (
-            <View style={styles.overlay}>
-              <Text style={styles.overlayLevelTag}>NIVEL {level.id}</Text>
-              <Text style={styles.overlayEmoji}>{level.emoji}</Text>
-              <Text style={styles.overlayTitle}>{level.name}</Text>
-              <View style={styles.rulesBox}>
-                <Text style={styles.overlayRule}>{level.dropEmoji} Atrapa = +10 puntos</Text>
-                <Text style={styles.overlayRule}>⭐ Cada 100 puntos = 1 estrella</Text>
-                <Text style={styles.overlayRule}>{level.bombEmoji} 3 golpes y pierdes</Text>
-                <Text style={styles.overlayRule}>🏁 Junta 10 ⭐ para completar el nivel</Text>
-              </View>
-              {level.speedMultiplier > 1 && (
-                <Text style={styles.speedTag}>⚡ Velocidad ×{level.speedMultiplier.toFixed(2)}</Text>
-              )}
-              <Pressable onPress={startGame} style={({ pressed }) => [styles.playButton, pressed && styles.pressed]}>
-                <Text style={styles.playButtonText}>▶ Jugar</Text>
-              </Pressable>
-              <Text style={styles.overlayHint}>
-                {Platform.OS === 'web' ? 'Arrastra con el mouse o usa las flechas ← →' : 'Arrastra el dedo para mover el termo'}
-              </Text>
-            </View>
-          )}
-
-          {status === 'over' && lastResult && (
-            <View style={styles.overlay}>
-              <Text style={styles.overlayEmoji}>{lastResult.levelCompleted ? '🎉' : '💥'}</Text>
-              <Text style={styles.overlayTitle}>
-                {lastResult.levelCompleted ? '¡Nivel completado!' : '¡Fin del juego!'}
-              </Text>
-              {lastResult.isRecord && <Text style={styles.recordBadge}>🏆 ¡Nuevo récord!</Text>}
-              <Text style={styles.resultScore}>{lastResult.score} puntos</Text>
-              <Text style={styles.resultStars}>
-                {lastResult.stars > 0 ? '⭐'.repeat(Math.min(lastResult.stars, 10)) : 'Sin estrellas esta vez'}
-                {lastResult.stars > 10 ? ` ×${lastResult.stars}` : ''}
-              </Text>
-              {lastResult.nextLevelId !== null && (
-                <Text style={styles.unlockText}>
-                  🔓 Desbloqueaste: {getLevel(lastResult.nextLevelId).emoji} {getLevel(lastResult.nextLevelId).name}
-                </Text>
-              )}
-              {lastResult.levelCompleted && lastResult.nextLevelId === null && (
-                <Text style={styles.unlockText}>🏅 ¡Completaste todos los niveles!</Text>
-              )}
-              {lastResult.newSkins.map((s) => (
-                <Text key={s.id} style={styles.unlockText}>
-                  🎨 Nueva skin: {s.emoji} {s.name}
-                </Text>
-              ))}
-              <View style={styles.overlayButtons}>
                 <Pressable
-                  onPress={startGame}
-                  style={({ pressed }) => [
-                    styles.playButton,
-                    lastResult.nextLevelId !== null && styles.secondaryButton,
-                    pressed && styles.pressed,
-                  ]}
+                  key={candidate.id}
+                  disabled={!unlocked}
+                  onPress={() => selectLevel(candidate.id)}
+                  style={({ pressed }) => [styles.levelCard, { borderColor: selected ? candidate.accent : colors.border }, pressed && styles.pressed, !unlocked && styles.levelCardLocked]}
                 >
-                  <Text style={styles.playButtonText}>↻ Repetir</Text>
+                  <View style={[styles.levelNumber, { backgroundColor: unlocked ? candidate.accent : '#94A3B8' }]}><Text style={styles.levelNumberText}>{candidate.id}</Text></View>
+                  <View style={styles.levelCardCopy}><Text style={styles.levelCardName} numberOfLines={1}>{candidate.name}</Text><Text style={styles.levelCardStatus}>{completed ? '✓ Completado' : unlocked ? 'Jugar' : '🔒 Bloqueado'}</Text></View>
                 </Pressable>
-                {lastResult.nextLevelId !== null && (
-                  <Pressable
-                    onPress={() => goToNextLevel(lastResult.nextLevelId as number)}
-                    style={({ pressed }) => [styles.playButton, styles.nextButton, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.playButtonText}>Nivel {lastResult.nextLevelId} ▶</Text>
-                  </Pressable>
-                )}
-              </View>
-            </View>
-          )}
-        </View>
-
-        {/* ── Niveles ───────────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Niveles 🗺️</Text>
-            <Text style={styles.cardHint}>10 ⭐ = nivel completado</Text>
-          </View>
-          <LevelSelector
-            levelStars={gameData.levelStars}
-            selectedLevel={level.id}
-            disabled={isPlaying}
-            onSelect={selectLevel}
-          />
-        </View>
-
-        {/* ── Skins ─────────────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Skins del termo 🎨</Text>
-            <Text style={styles.cardHint}>Se desbloquean con ⭐</Text>
-          </View>
-          <SkinSelector
-            totalStars={gameData.totalStars}
-            selectedSkin={skin.id}
-            disabled={isPlaying}
-            onSelect={selectSkin}
-          />
-        </View>
-
-        {/* ── Historial ─────────────────────────────────────────────── */}
-        <View style={styles.card}>
-          <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Mis partidas 🏅</Text>
-            <Text style={styles.totalStars}>⭐ {gameData.totalStars} en total</Text>
-          </View>
-          {gameData.history.length === 0 ? (
-            <Text style={styles.emptyText}>Todavía no has jugado. ¡Toma un descanso y prueba! 💧</Text>
-          ) : (
-            gameData.history.slice(0, 10).map((record) => {
-              const isBest = record.score === gameData.bestScore && record.score > 0;
-              return (
-                <View key={record.id} style={styles.historyRow}>
-                  <Text style={styles.historyLevel}>{getLevel(record.level ?? 1).emoji}</Text>
-                  <Text style={styles.historyDate}>{formatGameDate(record.timestamp)}</Text>
-                  <Text style={styles.historyStars}>⭐ {record.stars}</Text>
-                  <Text style={[styles.historyScore, isBest && styles.historyBest]}>
-                    {record.score} pts{isBest ? ' 🏆' : ''}
-                  </Text>
-                </View>
               );
-            })
-          )}
+            })}
+          </View>
         </View>
+
+        <View style={styles.card}>
+          <View style={styles.sectionHeader}>
+            <View><Text style={styles.sectionTitle}>Mis avatares</Text><Text style={styles.sectionSubtitle}>Equipa a tus amigos del agua.</Text></View>
+            <Text style={styles.progressBadge}>{gameData.unlockedAvatars.length}/{VILLAGE_AVATARS.length}</Text>
+          </View>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatarList}>
+            {VILLAGE_AVATARS.map((candidate) => {
+              const unlocked = gameData.unlockedAvatars.includes(candidate.id);
+              const equipped = gameData.equippedAvatar === candidate.id;
+              return (
+                <Pressable
+                  key={candidate.id}
+                  disabled={!unlocked}
+                  onPress={() => equipAvatar(candidate.id)}
+                  style={({ pressed }) => [styles.avatarCard, equipped && styles.avatarCardSelected, pressed && styles.pressed, !unlocked && styles.avatarCardLocked]}
+                >
+                  <WaterAvatar avatarId={candidate.id} size={52} />
+                  <Text style={styles.avatarName}>{candidate.name}</Text>
+                  <Text style={[styles.avatarStatus, equipped && styles.avatarStatusSelected]}>{equipped ? '✓ En uso' : unlocked ? 'Usar avatar' : `🔒 ${candidate.unlockText}`}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {!isLoading && !boardIsVerified && <Text style={styles.devNote}>Este tablero está en revisión.</Text>}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: 'transparent',
-  },
-  content: {
-    paddingBottom: 24,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 12,
-  },
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '800',
-    color: colors.primaryDark,
-  },
-  headerChips: {
-    flexDirection: 'row',
-  },
-  chip: {
-    marginLeft: 6,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: 14,
-    backgroundColor: colors.card,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-  },
-  chipText: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: colors.textPrimary,
-  },
-  areaWrap: {
-    marginHorizontal: 16,
-    borderRadius: 28,
-    overflow: 'hidden',
-    borderWidth: 3,
-    shadowColor: '#0B3954',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.3,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  decoration: {
-    position: 'absolute',
-    opacity: 0.45,
-  },
-  floor: {
-    position: 'absolute',
-    left: -20,
-    right: -20,
-    bottom: -30,
-    height: 64,
-    borderTopLeftRadius: 200,
-    borderTopRightRadius: 200,
-  },
-  hud: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: HUD_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    backgroundColor: 'rgba(0, 0, 0, 0.28)',
-    zIndex: 3,
-  },
-  hudBlock: {
-    width: 74,
-    flexDirection: 'row',
-    alignItems: 'baseline',
-  },
-  hudRight: {
-    justifyContent: 'flex-end',
-  },
-  hudValue: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
-  hudLabel: {
-    marginLeft: 3,
-    fontSize: 11,
-    fontWeight: '700',
-    color: 'rgba(255,255,255,0.75)',
-  },
-  hudCenter: {
-    flex: 1,
-    alignItems: 'center',
-    paddingHorizontal: 6,
-  },
-  hudLevel: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  hudTrack: {
-    marginTop: 2,
-    width: '100%',
-    maxWidth: 140,
-    height: 5,
-    borderRadius: 3,
-    backgroundColor: 'rgba(255,255,255,0.25)',
-    overflow: 'hidden',
-  },
-  hudFill: {
-    height: '100%',
-    backgroundColor: '#FDE047',
-  },
-  hudLevelStars: {
-    marginTop: 1,
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#FEF9C3',
-  },
-  hudLives: {
-    fontSize: 14,
-  },
-  item: {
-    position: 'absolute',
-    width: GAME.itemSize,
-    height: GAME.itemSize,
-    fontSize: GAME.itemSize * 0.8,
-    lineHeight: GAME.itemSize,
-    textAlign: 'center',
-  },
-  thermosWrap: {
-    position: 'absolute',
-    width: GAME.thermosWidth,
-    height: GAME.thermosHeight,
-  },
-  effect: {
-    position: 'absolute',
-    width: 100,
-    textAlign: 'center',
-    fontWeight: '900',
-  },
-  effectSplash: {
-    fontSize: 18,
-    color: '#A7F3D0',
-  },
-  effectBoom: {
-    fontSize: 42,
-  },
-  effectStar: {
-    fontSize: 26,
-    color: '#FDE047',
-  },
-  levelBanner: {
-    position: 'absolute',
-    left: 16,
-    right: 16,
-    paddingVertical: 12,
-    borderRadius: 18,
-    backgroundColor: 'rgba(250, 204, 21, 0.95)',
-    alignItems: 'center',
-    zIndex: 4,
-  },
-  levelBannerTitle: {
-    fontSize: 20,
-    fontWeight: '900',
-    color: '#422006',
-  },
-  levelBannerText: {
-    marginTop: 2,
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#713F12',
-  },
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: 'rgba(2, 6, 23, 0.68)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-    zIndex: 5,
-  },
-  overlayLevelTag: {
-    fontSize: 12,
-    fontWeight: '900',
-    letterSpacing: 2,
-    color: '#FDE047',
-  },
-  overlayEmoji: {
-    fontSize: 44,
-    marginVertical: 4,
-  },
-  overlayTitle: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: '#FFFFFF',
-    marginBottom: 10,
-    textAlign: 'center',
-  },
-  rulesBox: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-  },
-  overlayRule: {
-    fontSize: 14,
-    color: '#E0F2FE',
-    marginVertical: 2,
-  },
-  speedTag: {
-    marginTop: 8,
-    fontSize: 13,
-    fontWeight: '800',
-    color: '#FCA5A5',
-  },
-  overlayHint: {
-    marginTop: 10,
-    fontSize: 12,
-    color: '#99F6E4',
-    textAlign: 'center',
-  },
-  recordBadge: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: '#FDE047',
-    marginBottom: 6,
-  },
-  resultScore: {
-    fontSize: 30,
-    fontWeight: '900',
-    color: '#FFFFFF',
-  },
-  resultStars: {
-    marginTop: 6,
-    fontSize: 18,
-    color: '#FDE047',
-  },
-  unlockText: {
-    marginTop: 6,
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#A7F3D0',
-    textAlign: 'center',
-  },
-  overlayButtons: {
-    flexDirection: 'row',
-  },
-  playButton: {
-    marginTop: 16,
-    marginHorizontal: 5,
-    backgroundColor: colors.teal,
-    borderRadius: 18,
-    paddingVertical: 12,
-    paddingHorizontal: 26,
-    borderWidth: 2,
-    borderColor: '#99F6E4',
-  },
-  secondaryButton: {
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    borderColor: 'rgba(255,255,255,0.5)',
-  },
-  nextButton: {
-    backgroundColor: '#EAB308',
-    borderColor: '#FEF08A',
-  },
-  playButtonText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  card: {
-    marginHorizontal: 16,
-    marginTop: 16,
-    backgroundColor: colors.card,
-    borderRadius: 24,
-    padding: 16,
-    shadowColor: colors.shadow,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 1,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 10,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  cardHint: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  totalStars: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.tealDark,
-  },
-  emptyText: {
-    fontSize: 14,
-    color: colors.textSecondary,
-    lineHeight: 20,
-  },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  historyLevel: {
-    width: 26,
-    fontSize: 16,
-  },
-  historyDate: {
-    flex: 1,
-    fontSize: 13,
-    color: colors.textSecondary,
-  },
-  historyStars: {
-    width: 52,
-    fontSize: 13,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  historyScore: {
-    minWidth: 78,
-    textAlign: 'right',
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.textPrimary,
-  },
-  historyBest: {
-    color: colors.tealDark,
-  },
+  safeArea: { flex: 1, backgroundColor: 'transparent' },
+  scroll: { flex: 1 },
+  content: { paddingHorizontal: 14, paddingBottom: 32 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, paddingBottom: 12 },
+  headerCopy: { flex: 1, paddingRight: 10 },
+  eyebrow: { color: colors.tealDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 },
+  title: { marginTop: 3, color: colors.primaryDark, fontSize: 25, fontWeight: '900' },
+  subtitle: { marginTop: 4, color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
+  avatarHeader: { alignItems: 'center', minWidth: 64 },
+  avatarHeaderName: { marginTop: 2, color: colors.textPrimary, fontSize: 11, fontWeight: '800' },
+  statsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 12 },
+  statChip: { width: '24%', minHeight: 58, paddingVertical: 7, paddingHorizontal: 4, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.84)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
+  statValue: { color: colors.primaryDark, fontSize: 15, fontWeight: '900', textAlign: 'center' },
+  statLabel: { marginTop: 2, color: colors.textSecondary, fontSize: 9, fontWeight: '700', textAlign: 'center' },
+  warningText: { color: '#D97706' },
+  boardCard: { padding: 12, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.88)', borderWidth: 1, borderColor: colors.border, alignItems: 'center', shadowColor: '#0B3954', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 2 },
+  boardCardHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  cardTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '900' },
+  cardHint: { marginTop: 2, color: colors.textSecondary, fontSize: 12 },
+  resetButton: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#E0F2FE' },
+  resetButtonText: { color: colors.primaryDark, fontSize: 12, fontWeight: '800' },
+  boardRegion: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
+  board: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 4, borderRadius: 18, overflow: 'hidden' },
+  tileBox: { aspectRatio: 1 },
+  victoryOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 10, borderRadius: 14, backgroundColor: 'rgba(11, 57, 84, 0.68)' },
+  victoryCard: { width: '92%', maxWidth: 330, paddingVertical: 14, paddingHorizontal: 14, borderRadius: 22, backgroundColor: '#FFFFFF', alignItems: 'center', shadowColor: '#082F49', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.3, shadowRadius: 10, elevation: 5 },
+  victoryEmoji: { fontSize: 26 },
+  victoryTitle: { marginTop: 2, color: colors.primaryDark, fontSize: 19, fontWeight: '900', textAlign: 'center' },
+  victoryMessage: { marginTop: 3, color: colors.textSecondary, fontSize: 11, textAlign: 'center' },
+  rewardTitle: { marginTop: 3, color: colors.textPrimary, fontSize: 14, fontWeight: '900' },
+  rewardDetail: { marginTop: 2, color: colors.textSecondary, fontSize: 11, textAlign: 'center' },
+  victoryButtons: { width: '100%', marginTop: 10 },
+  primaryButton: { paddingVertical: 10, borderRadius: 13, backgroundColor: colors.teal, alignItems: 'center' },
+  primaryButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
+  secondaryButton: { marginTop: 7, paddingVertical: 9, borderRadius: 13, backgroundColor: '#E0F2FE', alignItems: 'center' },
+  secondaryButtonText: { color: colors.primaryDark, fontSize: 13, fontWeight: '900' },
+  boardFooter: { width: '100%', marginTop: 10, alignItems: 'center' },
+  flowText: { color: colors.tealDark, fontSize: 12, fontWeight: '900', textAlign: 'center' },
+  keyboardHint: { marginTop: 3, color: colors.textSecondary, fontSize: 10, textAlign: 'center' },
+  legendRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 9, marginBottom: 12 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 7, marginVertical: 2 },
+  legendDot: { width: 10, height: 10, marginRight: 4, borderRadius: 5 },
+  legendLeak: { marginRight: 3, fontSize: 12 },
+  legendRock: { marginRight: 3, fontSize: 12 },
+  legendText: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  card: { marginTop: 12, padding: 14, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.9)', borderWidth: 1, borderColor: colors.border },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  sectionTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '900' },
+  sectionSubtitle: { marginTop: 2, color: colors.textSecondary, fontSize: 11 },
+  progressBadge: { paddingVertical: 5, paddingHorizontal: 8, borderRadius: 10, color: colors.tealDark, backgroundColor: '#CCFBF1', fontSize: 11, fontWeight: '900' },
+  levelGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  levelCard: { width: '48.5%', minHeight: 58, marginBottom: 8, padding: 8, flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderRadius: 15, backgroundColor: '#F8FFFE' },
+  levelCardLocked: { opacity: 0.58 },
+  levelNumber: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  levelNumberText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
+  levelCardCopy: { flex: 1, marginLeft: 8 },
+  levelCardName: { color: colors.textPrimary, fontSize: 11, fontWeight: '900' },
+  levelCardStatus: { marginTop: 2, color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
+  avatarList: { paddingVertical: 2, paddingRight: 4 },
+  avatarCard: { width: 104, minHeight: 125, marginRight: 9, paddingVertical: 9, paddingHorizontal: 5, borderWidth: 2, borderColor: colors.border, borderRadius: 16, backgroundColor: '#F8FFFE', alignItems: 'center', justifyContent: 'center' },
+  avatarCardSelected: { borderColor: colors.teal, backgroundColor: '#CCFBF1' },
+  avatarCardLocked: { opacity: 0.48 },
+  avatarName: { marginTop: 4, color: colors.textPrimary, fontSize: 12, fontWeight: '900' },
+  avatarStatus: { marginTop: 3, color: colors.textSecondary, fontSize: 10, fontWeight: '700', textAlign: 'center' },
+  avatarStatusSelected: { color: colors.tealDark },
+  pressed: { opacity: 0.76 },
+  devNote: { marginTop: 8, color: '#B45309', fontSize: 10, textAlign: 'center' },
 });

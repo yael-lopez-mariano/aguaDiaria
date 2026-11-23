@@ -1,108 +1,103 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-/** Una partida terminada del juego "Llena el termo". */
-export interface GameRecord {
-  id: string;
-  /** Momento en que terminó la partida (ms desde epoch). */
-  timestamp: number;
-  score: number;
-  stars: number;
-  dropsCaught: number;
-  /** Nivel en el que se jugó (las partidas antiguas no lo tienen: nivel 1). */
-  level?: number;
-}
+import { LEVELS } from '../constants/villageGame';
 
-/** Todo lo que el juego guarda en el dispositivo. */
+export type VillageAvatarId = 'gotita' | 'burbuja' | 'ola' | 'hielo' | 'nube';
+
 export interface GameData {
-  /** Puntaje máximo conseguido en una sola partida. */
-  bestScore: number;
-  /** Estrellas acumuladas sumando todas las partidas. */
-  totalStars: number;
-  /** Estrellas acumuladas en cada nivel (id de nivel → estrellas). */
-  levelStars: Record<number, number>;
+  completedLevels: number[];
+  unlockedAvatars: VillageAvatarId[];
+  equippedAvatar: VillageAvatarId;
   selectedLevel: number;
-  selectedSkin: string;
-  /** Últimas partidas, de la más reciente a la más antigua. */
-  history: GameRecord[];
 }
-
-const GAME_STORAGE_KEY = '@aguadiaria:game';
-const MAX_HISTORY = 20;
+const GAME_STORAGE_KEY = '@aguadiaria:water-village';
 
 export const EMPTY_GAME_DATA: GameData = {
-  bestScore: 0,
-  totalStars: 0,
-  levelStars: {},
+  completedLevels: [],
+  unlockedAvatars: ['gotita'],
+  equippedAvatar: 'gotita',
   selectedLevel: 1,
-  selectedSkin: 'classic',
-  history: [],
 };
+
+function isAvatarId(value: unknown): value is VillageAvatarId {
+  return value === 'gotita' || value === 'burbuja' || value === 'ola' || value === 'hielo' || value === 'nube';
+}
 
 async function writeGameData(data: GameData): Promise<void> {
   try {
     await AsyncStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(data));
   } catch (error) {
-    console.warn('No se pudieron guardar los datos del juego:', error);
+    console.warn('No se pudo guardar el progreso de El pueblo sin agua:', error);
   }
 }
-
 export async function getGameData(): Promise<GameData> {
   try {
     const raw = await AsyncStorage.getItem(GAME_STORAGE_KEY);
     if (!raw) return EMPTY_GAME_DATA;
+
     const stored = JSON.parse(raw) as Partial<GameData>;
-    const totalStars = stored.totalStars ?? 0;
+    const completedLevels = Array.isArray(stored.completedLevels)
+      ? stored.completedLevels.filter(
+          (level): level is number => typeof level === 'number' && level >= 1 && level <= LEVELS.length,
+        )
+      : [];
+    const unlockedAvatars = Array.isArray(stored.unlockedAvatars)
+      ? stored.unlockedAvatars.filter(isAvatarId)
+      : [];
+    const selectedLevel =
+      typeof stored.selectedLevel === 'number' && stored.selectedLevel >= 1 && stored.selectedLevel <= LEVELS.length
+        ? stored.selectedLevel
+        : 1;
+
     return {
-      bestScore: stored.bestScore ?? 0,
-      totalStars,
-      // Antes de existir los niveles todas las estrellas eran del nivel 1.
-      levelStars: stored.levelStars ?? (totalStars > 0 ? { 1: totalStars } : {}),
-      selectedLevel: stored.selectedLevel ?? 1,
-      selectedSkin: stored.selectedSkin ?? 'classic',
-      history: stored.history ?? [],
+      completedLevels: [...new Set(completedLevels)].sort((a, b) => a - b),
+      unlockedAvatars: [...new Set(['gotita', ...unlockedAvatars])] as VillageAvatarId[],
+      equippedAvatar: isAvatarId(stored.equippedAvatar) ? stored.equippedAvatar : 'gotita',
+      selectedLevel,
     };
   } catch (error) {
-    console.warn('No se pudieron leer los datos del juego:', error);
+    console.warn('No se pudo leer el progreso de El pueblo sin agua:', error);
     return EMPTY_GAME_DATA;
   }
 }
 
-/**
- * Guarda una partida terminada: la agrega al historial (conservando solo
- * las últimas 20), suma sus estrellas al total y al nivel jugado, y
- * actualiza el récord. Devuelve los datos actualizados.
- */
-export async function saveGameResult(result: Omit<GameRecord, 'id' | 'timestamp'> & { level: number }): Promise<GameData> {
+const AVATAR_BY_LEVEL: VillageAvatarId[] = ['gotita', 'burbuja', 'ola', 'hielo', 'nube'];
+
+/** Completa un nivel una sola vez y agrega la recompensa correspondiente. */
+export async function saveLevelCompletion(levelId: number): Promise<GameData> {
   const current = await getGameData();
-  const now = Date.now();
-  const record: GameRecord = { id: `${now}`, timestamp: now, ...result };
+  const completedLevels = current.completedLevels.includes(levelId)
+    ? current.completedLevels
+    : [...current.completedLevels, levelId].sort((a, b) => a - b);
+  const reward = AVATAR_BY_LEVEL[levelId - 1];
+  const unlockedAvatars = reward && !current.unlockedAvatars.includes(reward)
+    ? [...current.unlockedAvatars, reward]
+    : current.unlockedAvatars;
+  const updated = { ...current, completedLevels, unlockedAvatars };
+  await writeGameData(updated);
+  return updated;
+}
+
+export async function saveGameSelection(
+  selection: Partial<Pick<GameData, 'selectedLevel' | 'equippedAvatar'>>,
+): Promise<GameData> {
+  const current = await getGameData();
   const updated: GameData = {
     ...current,
-    bestScore: Math.max(current.bestScore, result.score),
-    totalStars: current.totalStars + result.stars,
-    levelStars: {
-      ...current.levelStars,
-      [result.level]: (current.levelStars[result.level] ?? 0) + result.stars,
-    },
-    history: [record, ...current.history].slice(0, MAX_HISTORY),
+    ...(typeof selection.selectedLevel === 'number' ? { selectedLevel: selection.selectedLevel } : {}),
+    ...(selection.equippedAvatar && isAvatarId(selection.equippedAvatar)
+      ? { equippedAvatar: selection.equippedAvatar }
+      : {}),
   };
   await writeGameData(updated);
   return updated;
 }
 
-/** Guarda qué nivel y qué skin eligió el jugador. */
-export async function saveGameSelection(selection: { selectedLevel?: number; selectedSkin?: string }): Promise<GameData> {
-  const current = await getGameData();
-  const updated: GameData = { ...current, ...selection };
-  await writeGameData(updated);
-  return updated;
-}
-
-/** Borra récord, estrellas, niveles, skins elegidas e historial del juego. */
 export async function clearGameData(): Promise<void> {
   try {
-    await AsyncStorage.removeItem(GAME_STORAGE_KEY);
+    await AsyncStorage.multiRemove([GAME_STORAGE_KEY, '@aguadiaria:game']);
   } catch (error) {
-    console.warn('No se pudieron borrar los datos del juego:', error);
+    console.warn('No se pudo borrar el progreso del juego:', error);
   }
 }
+
