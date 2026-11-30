@@ -1,314 +1,274 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Animated,
-  Platform,
-  Pressable,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Pressable, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import VillageTile from '../components/game/VillageTile';
-import WaterAvatar, { getAvatarDefinition, VILLAGE_AVATARS } from '../components/game/WaterAvatar';
+import InfoButton from '../components/InfoButton';
+import { SoundToggle } from '../components/game/GameTopBar';
+import Thermos from '../components/game/Thermos';
+import CharacterStage from '../components/game/characters/CharacterStage';
+import {
+  ArcadeProgress,
+  CHARACTERS,
+  CharacterId,
+  EMOTES,
+  EmoteId,
+  getCharacter,
+  isCharacterUnlocked,
+  RARITY_COLORS,
+} from '../components/game/characters';
 import { colors } from '../constants/colors';
-import {
-  analyzeBoard,
-  hasVerifiedSolution,
-  isRotatable,
-  LEVELS,
-  VillageLevel,
-} from '../constants/villageGame';
-import {
-  EMPTY_GAME_DATA,
-  GameData,
-  getGameData,
-  saveGameSelection,
-  saveLevelCompletion,
-} from '../storage/gameStorage';
+import { getSkin, LEVELS as THERMOS_LEVELS } from '../constants/gameThemes';
+import { INFO } from '../constants/info';
+import { LEVELS as VILLAGE_LEVELS } from '../constants/villageGame';
+import { GameSound, playGameSound, setGameSoundEnabled } from '../services/gameSounds';
+import { ArcadeData, DEFAULT_ARCADE_DATA, getArcadeData, saveArcadeData } from '../storage/arcadeStorage';
+import { EMPTY_THERMOS_DATA, getThermosGameData, ThermosGameData } from '../storage/thermosGameStorage';
+import { EMPTY_VILLAGE_DATA, getVillageGameData, VillageGameData } from '../storage/villageGameStorage';
+import ThermosGameScreen from './ThermosGameScreen';
+import VillageGameScreen from './VillageGameScreen';
 
-type GameStatus = 'ready' | 'won';
+type ArcadeView = 'hub' | 'thermos' | 'village';
 
-function formatLevelNumber(level: VillageLevel) {
-  return `Nivel ${level.id}`;
-}
+const EMOTE_SOUNDS: Record<EmoteId, GameSound> = {
+  dance: 'dance',
+  spin: 'spin',
+  jump: 'jump',
+  wave: 'wave',
+  party: 'levelup',
+};
 
+/**
+ * Pestaña "Jugar": la Zona de juegos.
+ *
+ * Muestra al personaje equipado (con emotes para bailar), las tarjetas de
+ * los dos juegos con su avance y la colección de personajes. Al elegir un
+ * juego lo abre dentro de la misma pestaña, con un botón para volver.
+ */
 export default function GameScreen() {
-  const { width: windowWidth } = useWindowDimensions();
-  const [gameData, setGameData] = useState<GameData>(EMPTY_GAME_DATA);
-  const [selectedLevel, setSelectedLevel] = useState(1);
-  const [rotations, setRotations] = useState<number[]>(() => LEVELS[0].tiles.map((tile) => tile.initialRotation));
-  const [moveCount, setMoveCount] = useState(0);
-  const [status, setStatus] = useState<GameStatus>('ready');
-  const [focusedTile, setFocusedTile] = useState<number | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const completionSaved = useRef<number | null>(null);
-  const flowPulse = useRef(new Animated.Value(0)).current;
+  const [view, setView] = useState<ArcadeView>('hub');
+  const [arcade, setArcade] = useState<ArcadeData>(DEFAULT_ARCADE_DATA);
+  const [thermos, setThermos] = useState<ThermosGameData>(EMPTY_THERMOS_DATA);
+  const [village, setVillage] = useState<VillageGameData>(EMPTY_VILLAGE_DATA);
+  const [loaded, setLoaded] = useState(false);
+  const [emote, setEmote] = useState<{ id: EmoteId; key: number } | null>(null);
+  const [newCharacters, setNewCharacters] = useState<CharacterId[]>([]);
 
-  const level = LEVELS.find((candidate) => candidate.id === selectedLevel) ?? LEVELS[0];
-  const boardSize = Math.min(560, Math.max(280, windowWidth - 28));
-  const analysis = useMemo(() => analyzeBoard(level, rotations), [level, rotations]);
-  const avatar = getAvatarDefinition(gameData.equippedAvatar);
-  const rewardAvatar = VILLAGE_AVATARS[level.id - 1];
-  const flowOpacity = flowPulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.08, 0.36, 0.08] });
-
-  useEffect(() => {
-    getGameData().then((stored) => {
-      setGameData(stored);
-      setSelectedLevel(stored.selectedLevel);
-      setIsLoading(false);
-    });
+  const refresh = useCallback(async () => {
+    const [a, t, v] = await Promise.all([getArcadeData(), getThermosGameData(), getVillageGameData()]);
+    setGameSoundEnabled(a.soundEnabled);
+    setArcade(a);
+    setThermos(t);
+    setVillage(v);
+    setLoaded(true);
   }, []);
 
   useEffect(() => {
-    setRotations(level.tiles.map((tile) => tile.initialRotation));
-    setMoveCount(0);
-    setStatus('ready');
-    setFocusedTile(null);
-    completionSaved.current = null;
-  }, [level]);
+    refresh();
+  }, [refresh]);
 
+  const progress: ArcadeProgress = useMemo(
+    () => ({
+      thermosTotalStars: thermos.totalStars,
+      thermosLevelStars: thermos.levelStars,
+      villageCompletedLevels: village.completedLevels.length,
+    }),
+    [thermos, village],
+  );
+
+  // Personajes recién desbloqueados: se celebran una sola vez al volver a la Zona de juegos.
   useEffect(() => {
-    const animation = Animated.loop(
-      Animated.sequence([
-        Animated.timing(flowPulse, { toValue: 1, duration: 1150, useNativeDriver: true }),
-        Animated.timing(flowPulse, { toValue: 0, duration: 1150, useNativeDriver: true }),
-      ]),
+    if (!loaded || view !== 'hub') return;
+    const unlocked = CHARACTERS.filter((c) => isCharacterUnlocked(c, progress)).map((c) => c.id);
+    const fresh = unlocked.filter((id) => !arcade.seenCharacters.includes(id));
+    if (fresh.length === 0) return;
+    setNewCharacters((current) => [...new Set([...current, ...fresh])]);
+    playGameSound('unlock');
+    saveArcadeData({ seenCharacters: [...new Set([...arcade.seenCharacters, ...fresh])] }).then(setArcade);
+  }, [loaded, view, progress, arcade.seenCharacters]);
+
+  const equipped = getCharacter(arcade.equippedCharacter);
+  // Si el personaje guardado ya no está desbloqueado (p. ej. tras borrar datos), usamos el inicial.
+  const equippedCharacter = isCharacterUnlocked(equipped, progress) ? equipped : CHARACTERS[0];
+
+  const toggleSound = useCallback(() => {
+    const next = !arcade.soundEnabled;
+    setGameSoundEnabled(next);
+    if (next) playGameSound('tap');
+    setArcade((current) => ({ ...current, soundEnabled: next }));
+    saveArcadeData({ soundEnabled: next });
+  }, [arcade.soundEnabled]);
+
+  const playEmote = (id: EmoteId) => {
+    playGameSound(EMOTE_SOUNDS[id]);
+    setEmote({ id, key: Date.now() });
+  };
+
+  const equipCharacter = (id: CharacterId) => {
+    playGameSound('tap');
+    setArcade((current) => ({ ...current, equippedCharacter: id }));
+    setNewCharacters((current) => current.filter((candidate) => candidate !== id));
+    saveArcadeData({ equippedCharacter: id });
+    setEmote({ id: 'party', key: Date.now() });
+  };
+
+  const openGame = (game: Exclude<ArcadeView, 'hub'>) => {
+    playGameSound('tap');
+    setView(game);
+  };
+
+  const backToHub = useCallback(() => {
+    setView('hub');
+    refresh();
+  }, [refresh]);
+
+  if (view === 'thermos') {
+    return (
+      <ThermosGameScreen
+        onBack={backToHub}
+        characterId={equippedCharacter.id}
+        soundEnabled={arcade.soundEnabled}
+        onToggleSound={toggleSound}
+      />
     );
-    animation.start();
-    return () => animation.stop();
-  }, [flowPulse]);
+  }
+  if (view === 'village') {
+    return <VillageGameScreen onBack={backToHub} soundEnabled={arcade.soundEnabled} onToggleSound={toggleSound} />;
+  }
 
-  const rotateTile = useCallback(
-    (index: number) => {
-      const candidate = level.tiles[index];
-      if (!candidate || !isRotatable(candidate.kind) || status === 'won') return;
-
-      const nextRotations = rotations.map((rotation, candidateIndex) =>
-        candidateIndex === index ? (rotation + 1) % 4 : rotation,
-      );
-      setRotations(nextRotations);
-      setMoveCount((count) => count + 1);
-
-      const nextAnalysis = analyzeBoard(level, nextRotations);
-      if (nextAnalysis.isComplete) {
-        setStatus('won');
-        if (completionSaved.current !== level.id) {
-          completionSaved.current = level.id;
-          saveLevelCompletion(level.id).then(setGameData);
-        }
-      }
-    },
-    [level, rotations, status],
-  );
-
-  useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if ((event.key === 'Enter' || event.key === ' ') && focusedTile !== null) {
-        event.preventDefault();
-        rotateTile(focusedTile);
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [focusedTile, rotateTile]);
-
-  const resetBoard = useCallback(() => {
-    setRotations(level.tiles.map((tile) => tile.initialRotation));
-    setMoveCount(0);
-    setStatus('ready');
-    setFocusedTile(null);
-    completionSaved.current = null;
-  }, [level]);
-
-  const changeLevel = useCallback((levelId: number) => {
-    setSelectedLevel(levelId);
-    setStatus('ready');
-    setMoveCount(0);
-    saveGameSelection({ selectedLevel: levelId });
-  }, []);
-
-  const selectLevel = useCallback(
-    (levelId: number) => {
-      const unlocked = levelId === 1 || gameData.completedLevels.includes(levelId - 1);
-      if (unlocked) changeLevel(levelId);
-    },
-    [changeLevel, gameData.completedLevels],
-  );
-
-  const equipAvatar = useCallback(
-    (avatarId: GameData['equippedAvatar']) => {
-      if (!gameData.unlockedAvatars.includes(avatarId) && avatarId !== rewardAvatar.id) return;
-      const updated = { ...gameData, equippedAvatar: avatarId, unlockedAvatars: [...new Set([...gameData.unlockedAvatars, avatarId])] };
-      setGameData(updated);
-      saveGameSelection({ equippedAvatar: avatarId });
-    },
-    [gameData, rewardAvatar.id],
-  );
-
-  const nextLevel = () => changeLevel(level.id < LEVELS.length ? level.id + 1 : 1);
-
-  const boardIsVerified = hasVerifiedSolution(level);
-  const isLastLevel = level.id === LEVELS.length;
+  const unlockedCount = CHARACTERS.filter((c) => isCharacterUnlocked(c, progress)).length;
+  const thermosMaxLevel = THERMOS_LEVELS.filter(
+    (level) => level.id === 1 || (thermos.levelStars[level.id - 1] ?? 0) >= 10,
+  ).length;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
       <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
-          <View style={styles.headerCopy}>
-            <Text style={styles.eyebrow}>MINIJUEGO DE AGUA</Text>
-            <Text style={styles.title}>El pueblo sin agua 💧</Text>
-            <Text style={styles.subtitle}>Gira las tuberías, cierra las fugas y ayuda a las casas.</Text>
+          <View style={styles.titleRow}>
+            <Text style={styles.title}>Zona de juegos 🕹️</Text>
+            <InfoButton info={INFO.arcade} />
           </View>
-          <View style={styles.avatarHeader}>
-            <WaterAvatar avatarId={avatar.id} size={48} />
-            <Text style={styles.avatarHeaderName}>{avatar.name}</Text>
-          </View>
+          <SoundToggle soundEnabled={arcade.soundEnabled} onToggleSound={toggleSound} />
         </View>
 
-        <View style={styles.statsRow}>
-          <View style={styles.statChip}><Text style={styles.statValue}>{formatLevelNumber(level)}</Text><Text style={styles.statLabel}>{level.name}</Text></View>
-          <View style={styles.statChip}><Text style={styles.statValue}>{moveCount}</Text><Text style={styles.statLabel}>movimientos</Text></View>
-          <View style={styles.statChip}><Text style={styles.statValue}>{analysis.housesConnected}/{analysis.houseCount}</Text><Text style={styles.statLabel}>casas con agua</Text></View>
-          <View style={styles.statChip}><Text style={[styles.statValue, analysis.leaks.length > 0 && styles.warningText]}>{analysis.leaks.length}</Text><Text style={styles.statLabel}>fugas</Text></View>
-        </View>
-
-        <View style={styles.boardCard}>
-          <View style={styles.boardCardHeader}>
-            <View>
-              <Text style={styles.cardTitle}>{level.name}</Text>
-              <Text style={styles.cardHint}>{level.subtitle}</Text>
+        {/* ── Escenario del personaje ─────────────────────────────── */}
+        <LinearGradient colors={equippedCharacter.stage} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.stage}>
+          <View style={styles.spotlight} />
+          <View style={styles.stageRow}>
+            <CharacterStage characterId={equippedCharacter.id} size={150} emote={emote?.id} emoteKey={emote?.key} />
+            <View style={styles.stageInfo}>
+              <Text style={[styles.rarity, { backgroundColor: RARITY_COLORS[equippedCharacter.rarity].bg, color: RARITY_COLORS[equippedCharacter.rarity].text }]}>
+                {equippedCharacter.rarity.toUpperCase()}
+              </Text>
+              <Text style={styles.stageName}>{equippedCharacter.name}</Text>
+              <Text style={styles.stageDescription}>{equippedCharacter.description}</Text>
             </View>
-            <Pressable onPress={resetBoard} style={({ pressed }) => [styles.resetButton, pressed && styles.pressed]}>
-              <Text style={styles.resetButtonText}>↻ Reiniciar</Text>
-            </Pressable>
           </View>
+          <Text style={styles.emoteTitle}>Emotes</Text>
+          <View style={styles.emoteRow}>
+            {EMOTES.map((candidate) => (
+              <Pressable
+                key={candidate.id}
+                onPress={() => playEmote(candidate.id)}
+                accessibilityRole="button"
+                accessibilityLabel={`Emote ${candidate.label}`}
+                style={({ pressed }) => [styles.emoteButton, pressed && styles.emotePressed]}
+              >
+                <Text style={styles.emoteEmoji}>{candidate.emoji}</Text>
+                <Text style={styles.emoteLabel}>{candidate.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </LinearGradient>
 
-          <View style={styles.boardRegion}>
-            <View
-              style={[
-                styles.board,
-                {
-                  width: boardSize,
-                  height: boardSize,
-                  backgroundColor: level.ground,
-                  borderColor: level.accent,
-                },
-              ]}
-            >
-              {level.tiles.map((tile, index) => {
-                const leakDirections = analysis.leaks.filter((leak) => leak.index === index).map((leak) => leak.direction);
-                return (
-                  <View key={`${level.id}-${index}`} style={[styles.tileBox, { width: `${100 / level.gridSize}%`, height: `${100 / level.gridSize}%` }]}>
-                    <VillageTile
-                      tile={tile}
-                      rotation={rotations[index] ?? tile.initialRotation}
-                      connected={analysis.connected[index]}
-                      connectedPorts={analysis.connectedPorts[index]}
-                      leakDirections={leakDirections}
-                      flowOpacity={flowOpacity}
-                      onPress={() => {
-                        setFocusedTile(index);
-                        rotateTile(index);
-                      }}
-                      onFocus={() => setFocusedTile(index)}
-                    />
-                  </View>
-                );
-              })}
+        {/* ── Juegos ──────────────────────────────────────────────── */}
+        <Text style={styles.sectionTitle}>Elige un juego</Text>
+
+        <Pressable onPress={() => openGame('thermos')} style={({ pressed }) => [styles.gameCardWrap, pressed && styles.pressed]}>
+          <LinearGradient colors={['#0B3954', '#1565C0', '#1E96D8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gameCard}>
+            <View style={styles.gameThermos}>
+              <Thermos skin={getSkin(thermos.selectedSkin)} fill={0.65} />
             </View>
-
-            {status === 'won' && (
-              <View style={styles.victoryOverlay}>
-                <View style={styles.victoryCard}>
-                  <Text style={styles.victoryEmoji}>🎉</Text>
-                  <Text style={styles.victoryTitle}>¡Pueblo conectado!</Text>
-                  <Text style={styles.victoryMessage}>{level.name} completado en {moveCount} movimientos.</Text>
-                  <WaterAvatar avatarId={rewardAvatar.id} size={76} celebrating />
-                  <Text style={styles.rewardTitle}>Desbloqueaste a {rewardAvatar.name}</Text>
-                  <Text style={styles.rewardDetail}>{rewardAvatar.detail}</Text>
-                  <View style={styles.victoryButtons}>
-                    <Pressable onPress={() => equipAvatar(rewardAvatar.id)} style={({ pressed }) => [styles.primaryButton, pressed && styles.pressed]}>
-                      <Text style={styles.primaryButtonText}>{gameData.equippedAvatar === rewardAvatar.id ? '✓ Avatar en uso' : 'Usar avatar'}</Text>
-                    </Pressable>
-                    <Pressable onPress={nextLevel} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-                      <Text style={styles.secondaryButtonText}>{isLastLevel ? 'Siguiente nivel' : 'Siguiente nivel →'}</Text>
-                    </Pressable>
-                  </View>
-                </View>
+            <View style={styles.gameCopy}>
+              <Text style={styles.gameTitle}>Llena el termo</Text>
+              <Text style={styles.gameSubtitle}>Atrapa gotas, esquiva bombas y gana estrellas.</Text>
+              <View style={styles.gameStats}>
+                <Text style={styles.gameStat}>⭐ {thermos.totalStars}</Text>
+                <Text style={styles.gameStat}>🏆 {thermos.bestScore}</Text>
+                <Text style={styles.gameStat}>🗺️ {thermosMaxLevel}/{THERMOS_LEVELS.length}</Text>
               </View>
-            )}
-          </View>
+            </View>
+            <Text style={styles.playArrow}>▶</Text>
+          </LinearGradient>
+        </Pressable>
 
-          <View style={styles.boardFooter}>
-            <Text style={styles.flowText}>{analysis.isComplete ? '¡El agua llegó a todo el pueblo!' : 'El agua avanza solo por conexiones que coinciden.'}</Text>
-            <Text style={styles.keyboardHint}>{Platform.OS === 'web' ? 'En escritorio: enfoca una tubería y usa Enter o Espacio.' : 'Toca una tubería para girarla 90°.'}</Text>
-          </View>
-        </View>
+        <Pressable onPress={() => openGame('village')} style={({ pressed }) => [styles.gameCardWrap, pressed && styles.pressed]}>
+          <LinearGradient colors={['#065F46', '#0D9488', '#5EEAD4']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gameCard}>
+            <Text style={styles.gameEmoji}>🏘️</Text>
+            <View style={styles.gameCopy}>
+              <Text style={styles.gameTitle}>El pueblo sin agua</Text>
+              <Text style={styles.gameSubtitle}>Gira tuberías y lleva agua a todas las casas.</Text>
+              <View style={styles.gameStats}>
+                <Text style={styles.gameStat}>✅ {village.completedLevels.length}/{VILLAGE_LEVELS.length}</Text>
+                <Text style={styles.gameStat}>💧 {village.unlockedAvatars.length}/5 avatares</Text>
+              </View>
+            </View>
+            <Text style={styles.playArrow}>▶</Text>
+          </LinearGradient>
+        </Pressable>
 
-        <View style={styles.legendRow}>
-          <View style={styles.legendItem}><View style={[styles.legendDot, { backgroundColor: '#168DDB' }]} /><Text style={styles.legendText}>Agua conectada</Text></View>
-          <View style={styles.legendItem}><Text style={styles.legendLeak}>💦</Text><Text style={styles.legendText}>Fuga por cerrar</Text></View>
-          <View style={styles.legendItem}><Text style={styles.legendRock}>🪨</Text><Text style={styles.legendText}>Obstáculo</Text></View>
-        </View>
-
+        {/* ── Colección de personajes ─────────────────────────────── */}
         <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <View><Text style={styles.sectionTitle}>Niveles</Text><Text style={styles.sectionSubtitle}>Completa uno para abrir el siguiente.</Text></View>
-            <Text style={styles.progressBadge}>{gameData.completedLevels.length}/{LEVELS.length}</Text>
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={styles.cardTitle}>Personajes 🎭</Text>
+              <Text style={styles.cardHint}>Desbloquéalos jugando a los dos juegos</Text>
+            </View>
+            <Text style={styles.badge}>{unlockedCount}/{CHARACTERS.length}</Text>
           </View>
-          <View style={styles.levelGrid}>
-            {LEVELS.map((candidate) => {
-              const unlocked = candidate.id === 1 || gameData.completedLevels.includes(candidate.id - 1);
-              const completed = gameData.completedLevels.includes(candidate.id);
-              const selected = candidate.id === level.id;
+          <View style={styles.characterGrid}>
+            {CHARACTERS.map((character) => {
+              const unlocked = isCharacterUnlocked(character, progress);
+              const isEquipped = character.id === equippedCharacter.id;
+              const isNew = newCharacters.includes(character.id);
+              const { current, target } = character.progress(progress);
+              const rarity = RARITY_COLORS[character.rarity];
               return (
                 <Pressable
-                  key={candidate.id}
+                  key={character.id}
                   disabled={!unlocked}
-                  onPress={() => selectLevel(candidate.id)}
-                  style={({ pressed }) => [styles.levelCard, { borderColor: selected ? candidate.accent : colors.border }, pressed && styles.pressed, !unlocked && styles.levelCardLocked]}
+                  onPress={() => equipCharacter(character.id)}
+                  style={({ pressed }) => [styles.characterCard, isEquipped && styles.characterCardEquipped, pressed && styles.pressed]}
                 >
-                  <View style={[styles.levelNumber, { backgroundColor: unlocked ? candidate.accent : '#94A3B8' }]}><Text style={styles.levelNumberText}>{candidate.id}</Text></View>
-                  <View style={styles.levelCardCopy}><Text style={styles.levelCardName} numberOfLines={1}>{candidate.name}</Text><Text style={styles.levelCardStatus}>{completed ? '✓ Completado' : unlocked ? 'Jugar' : '🔒 Bloqueado'}</Text></View>
+                  <LinearGradient colors={character.stage} style={styles.characterPreview}>
+                    <View style={!unlocked && styles.locked}>
+                      <CharacterStage characterId={character.id} size={78} idle={unlocked} showBubble={false} />
+                    </View>
+                    {!unlocked && <Text style={styles.lockIcon}>🔒</Text>}
+                    {isNew && <Text style={styles.newBadge}>¡NUEVO!</Text>}
+                  </LinearGradient>
+                  <Text style={styles.characterName} numberOfLines={1}>{character.name}</Text>
+                  <Text style={[styles.rarityChip, { backgroundColor: rarity.bg, color: rarity.text }]}>{character.rarity}</Text>
+                  {unlocked ? (
+                    <Text style={[styles.characterStatus, isEquipped && styles.characterStatusEquipped]}>
+                      {isEquipped ? '✓ En uso' : 'Tocar para usar'}
+                    </Text>
+                  ) : (
+                    <>
+                      <Text style={styles.unlockText}>{character.unlockText}</Text>
+                      <View style={styles.progressTrack}>
+                        <View style={[styles.progressFill, { width: `${Math.min(current / target, 1) * 100}%` }]} />
+                      </View>
+                      <Text style={styles.progressText}>{Math.min(current, target)}/{target}</Text>
+                    </>
+                  )}
                 </Pressable>
               );
             })}
           </View>
         </View>
-
-        <View style={styles.card}>
-          <View style={styles.sectionHeader}>
-            <View><Text style={styles.sectionTitle}>Mis avatares</Text><Text style={styles.sectionSubtitle}>Equipa a tus amigos del agua.</Text></View>
-            <Text style={styles.progressBadge}>{gameData.unlockedAvatars.length}/{VILLAGE_AVATARS.length}</Text>
-          </View>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.avatarList}>
-            {VILLAGE_AVATARS.map((candidate) => {
-              const unlocked = gameData.unlockedAvatars.includes(candidate.id);
-              const equipped = gameData.equippedAvatar === candidate.id;
-              return (
-                <Pressable
-                  key={candidate.id}
-                  disabled={!unlocked}
-                  onPress={() => equipAvatar(candidate.id)}
-                  style={({ pressed }) => [styles.avatarCard, equipped && styles.avatarCardSelected, pressed && styles.pressed, !unlocked && styles.avatarCardLocked]}
-                >
-                  <WaterAvatar avatarId={candidate.id} size={52} />
-                  <Text style={styles.avatarName}>{candidate.name}</Text>
-                  <Text style={[styles.avatarStatus, equipped && styles.avatarStatusSelected]}>{equipped ? '✓ En uso' : unlocked ? 'Usar avatar' : `🔒 ${candidate.unlockText}`}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-
-        {!isLoading && !boardIsVerified && <Text style={styles.devNote}>Este tablero está en revisión.</Text>}
       </ScrollView>
     </SafeAreaView>
   );
@@ -316,70 +276,112 @@ export default function GameScreen() {
 
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: 'transparent' },
-  scroll: { flex: 1 },
-  content: { paddingHorizontal: 14, paddingBottom: 32 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, paddingBottom: 12 },
-  headerCopy: { flex: 1, paddingRight: 10 },
-  eyebrow: { color: colors.tealDark, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 },
-  title: { marginTop: 3, color: colors.primaryDark, fontSize: 25, fontWeight: '900' },
-  subtitle: { marginTop: 4, color: colors.textSecondary, fontSize: 13, lineHeight: 18 },
-  avatarHeader: { alignItems: 'center', minWidth: 64 },
-  avatarHeaderName: { marginTop: 2, color: colors.textPrimary, fontSize: 11, fontWeight: '800' },
-  statsRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginBottom: 12 },
-  statChip: { width: '24%', minHeight: 58, paddingVertical: 7, paddingHorizontal: 4, borderRadius: 14, backgroundColor: 'rgba(255,255,255,0.84)', alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: colors.border },
-  statValue: { color: colors.primaryDark, fontSize: 15, fontWeight: '900', textAlign: 'center' },
-  statLabel: { marginTop: 2, color: colors.textSecondary, fontSize: 9, fontWeight: '700', textAlign: 'center' },
-  warningText: { color: '#D97706' },
-  boardCard: { padding: 12, borderRadius: 24, backgroundColor: 'rgba(255,255,255,0.88)', borderWidth: 1, borderColor: colors.border, alignItems: 'center', shadowColor: '#0B3954', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.08, shadowRadius: 10, elevation: 2 },
-  boardCardHeader: { width: '100%', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  cardTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '900' },
-  cardHint: { marginTop: 2, color: colors.textSecondary, fontSize: 12 },
-  resetButton: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#E0F2FE' },
-  resetButtonText: { color: colors.primaryDark, fontSize: 12, fontWeight: '800' },
-  boardRegion: { position: 'relative', alignItems: 'center', justifyContent: 'center' },
-  board: { flexDirection: 'row', flexWrap: 'wrap', borderWidth: 4, borderRadius: 18, overflow: 'hidden' },
-  tileBox: { aspectRatio: 1 },
-  victoryOverlay: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', padding: 10, borderRadius: 14, backgroundColor: 'rgba(11, 57, 84, 0.68)' },
-  victoryCard: { width: '92%', maxWidth: 330, paddingVertical: 14, paddingHorizontal: 14, borderRadius: 22, backgroundColor: '#FFFFFF', alignItems: 'center', shadowColor: '#082F49', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.3, shadowRadius: 10, elevation: 5 },
-  victoryEmoji: { fontSize: 26 },
-  victoryTitle: { marginTop: 2, color: colors.primaryDark, fontSize: 19, fontWeight: '900', textAlign: 'center' },
-  victoryMessage: { marginTop: 3, color: colors.textSecondary, fontSize: 11, textAlign: 'center' },
-  rewardTitle: { marginTop: 3, color: colors.textPrimary, fontSize: 14, fontWeight: '900' },
-  rewardDetail: { marginTop: 2, color: colors.textSecondary, fontSize: 11, textAlign: 'center' },
-  victoryButtons: { width: '100%', marginTop: 10 },
-  primaryButton: { paddingVertical: 10, borderRadius: 13, backgroundColor: colors.teal, alignItems: 'center' },
-  primaryButtonText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900' },
-  secondaryButton: { marginTop: 7, paddingVertical: 9, borderRadius: 13, backgroundColor: '#E0F2FE', alignItems: 'center' },
-  secondaryButtonText: { color: colors.primaryDark, fontSize: 13, fontWeight: '900' },
-  boardFooter: { width: '100%', marginTop: 10, alignItems: 'center' },
-  flowText: { color: colors.tealDark, fontSize: 12, fontWeight: '900', textAlign: 'center' },
-  keyboardHint: { marginTop: 3, color: colors.textSecondary, fontSize: 10, textAlign: 'center' },
-  legendRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: 9, marginBottom: 12 },
-  legendItem: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 7, marginVertical: 2 },
-  legendDot: { width: 10, height: 10, marginRight: 4, borderRadius: 5 },
-  legendLeak: { marginRight: 3, fontSize: 12 },
-  legendRock: { marginRight: 3, fontSize: 12 },
-  legendText: { color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
-  card: { marginTop: 12, padding: 14, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.9)', borderWidth: 1, borderColor: colors.border },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
-  sectionTitle: { color: colors.textPrimary, fontSize: 17, fontWeight: '900' },
-  sectionSubtitle: { marginTop: 2, color: colors.textSecondary, fontSize: 11 },
-  progressBadge: { paddingVertical: 5, paddingHorizontal: 8, borderRadius: 10, color: colors.tealDark, backgroundColor: '#CCFBF1', fontSize: 11, fontWeight: '900' },
-  levelGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
-  levelCard: { width: '48.5%', minHeight: 58, marginBottom: 8, padding: 8, flexDirection: 'row', alignItems: 'center', borderWidth: 2, borderRadius: 15, backgroundColor: '#F8FFFE' },
-  levelCardLocked: { opacity: 0.58 },
-  levelNumber: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
-  levelNumberText: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
-  levelCardCopy: { flex: 1, marginLeft: 8 },
-  levelCardName: { color: colors.textPrimary, fontSize: 11, fontWeight: '900' },
-  levelCardStatus: { marginTop: 2, color: colors.textSecondary, fontSize: 10, fontWeight: '700' },
-  avatarList: { paddingVertical: 2, paddingRight: 4 },
-  avatarCard: { width: 104, minHeight: 125, marginRight: 9, paddingVertical: 9, paddingHorizontal: 5, borderWidth: 2, borderColor: colors.border, borderRadius: 16, backgroundColor: '#F8FFFE', alignItems: 'center', justifyContent: 'center' },
-  avatarCardSelected: { borderColor: colors.teal, backgroundColor: '#CCFBF1' },
-  avatarCardLocked: { opacity: 0.48 },
-  avatarName: { marginTop: 4, color: colors.textPrimary, fontSize: 12, fontWeight: '900' },
-  avatarStatus: { marginTop: 3, color: colors.textSecondary, fontSize: 10, fontWeight: '700', textAlign: 'center' },
-  avatarStatusSelected: { color: colors.tealDark },
-  pressed: { opacity: 0.76 },
-  devNote: { marginTop: 8, color: '#B45309', fontSize: 10, textAlign: 'center' },
+  content: { paddingHorizontal: 16, paddingBottom: 28 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 12, paddingBottom: 12 },
+  titleRow: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  title: { fontSize: 24, fontWeight: '900', color: colors.primaryDark },
+  stage: { borderRadius: 28, padding: 16, overflow: 'hidden' },
+  spotlight: {
+    position: 'absolute',
+    top: -60,
+    left: -40,
+    width: 260,
+    height: 260,
+    borderRadius: 130,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+  },
+  stageRow: { flexDirection: 'row', alignItems: 'center' },
+  stageInfo: { flex: 1, marginLeft: 10 },
+  rarity: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, fontSize: 10, fontWeight: '900', letterSpacing: 1, overflow: 'hidden' },
+  stageName: { marginTop: 6, fontSize: 22, fontWeight: '900', color: '#FFFFFF' },
+  stageDescription: { marginTop: 4, fontSize: 13, lineHeight: 18, color: 'rgba(255,255,255,0.85)' },
+  emoteTitle: { marginTop: 10, fontSize: 12, fontWeight: '900', letterSpacing: 1, color: 'rgba(255,255,255,0.8)', textTransform: 'uppercase' },
+  emoteRow: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+  emoteButton: {
+    width: '18.5%',
+    minHeight: 58,
+    borderRadius: 16,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.35)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emotePressed: { transform: [{ scale: 0.92 }], backgroundColor: 'rgba(255,255,255,0.3)' },
+  emoteEmoji: { fontSize: 22 },
+  emoteLabel: { marginTop: 2, fontSize: 10, fontWeight: '800', color: '#FFFFFF' },
+  sectionTitle: { marginTop: 20, marginBottom: 10, fontSize: 18, fontWeight: '900', color: colors.textPrimary },
+  gameCardWrap: { marginBottom: 12, borderRadius: 24, shadowColor: '#0B3954', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 12, elevation: 5 },
+  gameCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 24, minHeight: 110 },
+  gameEmoji: { fontSize: 44, marginRight: 12 },
+  gameThermos: { width: 56, height: 80, marginRight: 14, alignItems: 'center', justifyContent: 'center', transform: [{ scale: 0.8 }] },
+  gameCopy: { flex: 1 },
+  gameTitle: { fontSize: 19, fontWeight: '900', color: '#FFFFFF' },
+  gameSubtitle: { marginTop: 3, fontSize: 13, color: 'rgba(255,255,255,0.88)' },
+  gameStats: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
+  gameStat: {
+    marginRight: 6,
+    marginTop: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    overflow: 'hidden',
+  },
+  playArrow: { marginLeft: 8, fontSize: 26, color: '#FFFFFF' },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  card: {
+    marginTop: 8,
+    padding: 16,
+    borderRadius: 24,
+    backgroundColor: colors.card,
+    shadowColor: colors.shadow,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 1,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  cardTitle: { fontSize: 18, fontWeight: '900', color: colors.textPrimary },
+  cardHint: { marginTop: 2, fontSize: 12, color: colors.textSecondary },
+  badge: { paddingVertical: 5, paddingHorizontal: 9, borderRadius: 10, backgroundColor: '#CCFBF1', color: colors.tealDark, fontSize: 12, fontWeight: '900', overflow: 'hidden' },
+  characterGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between' },
+  characterCard: {
+    width: '48.5%',
+    marginBottom: 10,
+    padding: 8,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: '#F8FFFE',
+    alignItems: 'center',
+  },
+  characterCardEquipped: { borderColor: colors.teal, backgroundColor: '#E6FFFA' },
+  characterPreview: { width: '100%', height: 100, borderRadius: 14, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  locked: { opacity: 0.25 },
+  lockIcon: { position: 'absolute', fontSize: 28 },
+  newBadge: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: '#FACC15',
+    color: '#422006',
+    fontSize: 10,
+    fontWeight: '900',
+    overflow: 'hidden',
+  },
+  characterName: { marginTop: 6, fontSize: 14, fontWeight: '900', color: colors.textPrimary },
+  rarityChip: { marginTop: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 8, fontSize: 10, fontWeight: '900', overflow: 'hidden' },
+  characterStatus: { marginTop: 6, fontSize: 11, fontWeight: '800', color: colors.textSecondary },
+  characterStatusEquipped: { color: colors.tealDark },
+  unlockText: { marginTop: 5, fontSize: 10, lineHeight: 13, color: colors.textSecondary, textAlign: 'center' },
+  progressTrack: { marginTop: 5, width: '90%', height: 5, borderRadius: 3, backgroundColor: colors.border, overflow: 'hidden' },
+  progressFill: { height: '100%', backgroundColor: colors.teal },
+  progressText: { marginTop: 2, fontSize: 10, fontWeight: '800', color: colors.textSecondary },
 });

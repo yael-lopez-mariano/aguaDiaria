@@ -23,7 +23,7 @@ import {
   setOpenGameHandler,
   syncWaterReminders,
 } from './src/services/notifications';
-import { clearGameData } from './src/storage/gameStorage';
+import { clearAllGameData } from './src/storage/arcadeStorage';
 import { clearAllEntries } from './src/storage/waterStorage';
 import { DailySummary } from './src/types/water';
 
@@ -80,7 +80,7 @@ export default function App() {
 
   const handleClearAllData = useCallback(async () => {
     await clearAllEntries();
-    await clearGameData();
+    await clearAllGameData();
     await updateDailyGoal(DAILY_GOAL_ML);
     await updateSettings(DEFAULT_SETTINGS);
     // Cancelamos los recordatorios programados con la configuración anterior:

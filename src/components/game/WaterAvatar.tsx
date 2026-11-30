@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, Text, View } from 'react-native';
 
-import { VillageAvatarId } from '../../storage/gameStorage';
+import { VillageAvatarId } from '../../storage/villageGameStorage';
 
 export interface AvatarDefinition {
   id: VillageAvatarId;

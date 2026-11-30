@@ -12,6 +12,8 @@ export interface VillageLevel {
   name: string;
   subtitle: string;
   gridSize: number;
+  /** Mínimo de movimientos para resolverlo (calculado probando todas las combinaciones). */
+  parMoves: number;
   accent: string;
   sky: string;
   ground: string;
@@ -56,6 +58,7 @@ export const LEVELS: VillageLevel[] = [
     name: 'Primera conexión',
     subtitle: 'Lleva el agua hasta una casa',
     gridSize: 4,
+    parMoves: 7,
     accent: '#2F9BFF',
     sky: '#DFF6FF',
     ground: '#B7E8C6',
@@ -72,6 +75,7 @@ export const LEVELS: VillageLevel[] = [
     name: 'Camino entre rocas',
     subtitle: 'Rodea los obstáculos del pueblo',
     gridSize: 5,
+    parMoves: 9,
     accent: '#0EA5E9',
     sky: '#E0F2FE',
     ground: '#CDE9B5',
@@ -79,7 +83,7 @@ export const LEVELS: VillageLevel[] = [
     tiles: [
       empty(), empty(), curve(0, 1), straight(0, 1), curve(0, 2),
       rock(), rock(), straight(1, 0), empty(), straight(1, 0),
-      source(), straight(0, 1), curve(1, 3), rock(), house(1, 0),
+      source(), straight(0, 1), curve(1, 3), rock(), house(0),
       empty(), empty(), rock(), rock(), empty(),
       empty(), empty(), empty(), empty(), empty(),
     ],
@@ -89,6 +93,7 @@ export const LEVELS: VillageLevel[] = [
     name: 'Dos casas',
     subtitle: 'Divide el flujo con una tubería en T',
     gridSize: 5,
+    parMoves: 11,
     accent: '#14B8A6',
     sky: '#DDFBF7',
     ground: '#BDE7BA',
@@ -106,15 +111,16 @@ export const LEVELS: VillageLevel[] = [
     name: 'El barrio con fugas',
     subtitle: 'Cierra todos los extremos antes de celebrar',
     gridSize: 5,
+    parMoves: 7,
     accent: '#6366F1',
     sky: '#EEF2FF',
     ground: '#C7E9BA',
     // Dos ramificaciones conectan tres casas y no dejan extremos abiertos.
     tiles: [
-      empty(), empty(), house(0, 2), empty(), empty(),
+      empty(), empty(), house(2), empty(), empty(),
       empty(), empty(), straight(1, 0), empty(), empty(),
       source(), straight(0, 1), tee(1, 3), empty(), empty(),
-      empty(), empty(), tee(3, 1), straight(0, 1), house(1, 3),
+      empty(), empty(), tee(3, 1), straight(0, 1), house(3),
       empty(), empty(), house(0), empty(), empty(),
     ],
   },
@@ -123,6 +129,7 @@ export const LEVELS: VillageLevel[] = [
     name: 'El pueblo conectado',
     subtitle: 'Tres casas, varias bifurcaciones y una gran celebración',
     gridSize: 6,
+    parMoves: 16,
     accent: '#8B5CF6',
     sky: '#F3E8FF',
     ground: '#CDEBBF',
@@ -228,7 +235,22 @@ export function analyzeBoard(level: VillageLevel, rotations: number[]): BoardAna
 
 /** Se ejecuta también como contrato de diseño: cada nivel debe tener una solución sin fugas. */
 export function hasVerifiedSolution(level: VillageLevel): boolean {
-  return analyzeBoard(level, level.tiles.map((candidate) => candidate.solutionRotation)).isComplete;
+  // Las piezas fijas (fuente, casas, rocas) no se pueden girar: se comprueban
+  // con su rotación inicial, que es la que el jugador verá siempre.
+  const playableRotations = level.tiles.map((candidate) =>
+    isRotatable(candidate.kind) ? candidate.solutionRotation : candidate.initialRotation,
+  );
+  return analyzeBoard(level, playableRotations).isComplete;
+}
+
+/**
+ * Estrellas según los movimientos: 3 si se iguala el mínimo (con un pequeño
+ * margen), 2 si se usa hasta el doble y 1 por completar el nivel.
+ */
+export function getMoveStars(level: VillageLevel, moves: number): 1 | 2 | 3 {
+  if (moves <= level.parMoves + 2) return 3;
+  if (moves <= level.parMoves * 2) return 2;
+  return 1;
 }
 
 export const ALL_LEVELS_HAVE_VERIFIED_SOLUTIONS = LEVELS.every(hasVerifiedSolution);

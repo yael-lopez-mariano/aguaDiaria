@@ -87,4 +87,13 @@ export const INFO = {
       'Con tus estrellas totales desbloqueas skins nuevas para el termo: Chicle (2), Galaxia (5), Fuego (10), Oro real (20) y Arcoíris (35).',
     ],
   },
+  arcade: {
+    title: 'Zona de juegos',
+    points: [
+      'Aquí están los dos juegos: Llena el termo y El pueblo sin agua. Tócalos para jugar.',
+      'Tu personaje te acompaña: usa los emotes para que baile, gire, salte, salude o haga fiesta.',
+      'Desbloqueas personajes nuevos jugando a los dos juegos; son solo visuales y no cambian las reglas.',
+      'Puedes silenciar los efectos de sonido con el botón 🔊 cuando quieras.',
+    ],
+  },
 } satisfies Record<string, InfoTopic>;

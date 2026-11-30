@@ -4,16 +4,20 @@ import { LEVELS } from '../constants/villageGame';
 
 export type VillageAvatarId = 'gotita' | 'burbuja' | 'ola' | 'hielo' | 'nube';
 
-export interface GameData {
+/** Todo lo que "El pueblo sin agua" guarda en el dispositivo. */
+export interface VillageGameData {
   completedLevels: number[];
+  /** Menor número de movimientos con que se completó cada nivel. */
+  bestMoves: Record<number, number>;
   unlockedAvatars: VillageAvatarId[];
   equippedAvatar: VillageAvatarId;
   selectedLevel: number;
 }
-const GAME_STORAGE_KEY = '@aguadiaria:water-village';
+export const VILLAGE_GAME_STORAGE_KEY = '@aguadiaria:water-village';
 
-export const EMPTY_GAME_DATA: GameData = {
+export const EMPTY_VILLAGE_DATA: VillageGameData = {
   completedLevels: [],
+  bestMoves: {},
   unlockedAvatars: ['gotita'],
   equippedAvatar: 'gotita',
   selectedLevel: 1,
@@ -23,19 +27,19 @@ function isAvatarId(value: unknown): value is VillageAvatarId {
   return value === 'gotita' || value === 'burbuja' || value === 'ola' || value === 'hielo' || value === 'nube';
 }
 
-async function writeGameData(data: GameData): Promise<void> {
+async function writeVillageGameData(data: VillageGameData): Promise<void> {
   try {
-    await AsyncStorage.setItem(GAME_STORAGE_KEY, JSON.stringify(data));
+    await AsyncStorage.setItem(VILLAGE_GAME_STORAGE_KEY, JSON.stringify(data));
   } catch (error) {
     console.warn('No se pudo guardar el progreso de El pueblo sin agua:', error);
   }
 }
-export async function getGameData(): Promise<GameData> {
+export async function getVillageGameData(): Promise<VillageGameData> {
   try {
-    const raw = await AsyncStorage.getItem(GAME_STORAGE_KEY);
-    if (!raw) return EMPTY_GAME_DATA;
+    const raw = await AsyncStorage.getItem(VILLAGE_GAME_STORAGE_KEY);
+    if (!raw) return EMPTY_VILLAGE_DATA;
 
-    const stored = JSON.parse(raw) as Partial<GameData>;
+    const stored = JSON.parse(raw) as Partial<VillageGameData>;
     const completedLevels = Array.isArray(stored.completedLevels)
       ? stored.completedLevels.filter(
           (level): level is number => typeof level === 'number' && level >= 1 && level <= LEVELS.length,
@@ -49,23 +53,34 @@ export async function getGameData(): Promise<GameData> {
         ? stored.selectedLevel
         : 1;
 
+    const bestMoves: Record<number, number> = {};
+    if (stored.bestMoves && typeof stored.bestMoves === 'object') {
+      for (const [key, value] of Object.entries(stored.bestMoves)) {
+        if (typeof value === 'number' && value > 0) bestMoves[Number(key)] = value;
+      }
+    }
+
     return {
       completedLevels: [...new Set(completedLevels)].sort((a, b) => a - b),
+      bestMoves,
       unlockedAvatars: [...new Set(['gotita', ...unlockedAvatars])] as VillageAvatarId[],
       equippedAvatar: isAvatarId(stored.equippedAvatar) ? stored.equippedAvatar : 'gotita',
       selectedLevel,
     };
   } catch (error) {
     console.warn('No se pudo leer el progreso de El pueblo sin agua:', error);
-    return EMPTY_GAME_DATA;
+    return EMPTY_VILLAGE_DATA;
   }
 }
 
 const AVATAR_BY_LEVEL: VillageAvatarId[] = ['gotita', 'burbuja', 'ola', 'hielo', 'nube'];
 
-/** Completa un nivel una sola vez y agrega la recompensa correspondiente. */
-export async function saveLevelCompletion(levelId: number): Promise<GameData> {
-  const current = await getGameData();
+/**
+ * Completa un nivel: lo marca una sola vez, agrega su avatar solo la primera
+ * vez (sin duplicar recompensas) y guarda el menor número de movimientos.
+ */
+export async function saveLevelCompletion(levelId: number, moves: number): Promise<VillageGameData> {
+  const current = await getVillageGameData();
   const completedLevels = current.completedLevels.includes(levelId)
     ? current.completedLevels
     : [...current.completedLevels, levelId].sort((a, b) => a - b);
@@ -73,31 +88,29 @@ export async function saveLevelCompletion(levelId: number): Promise<GameData> {
   const unlockedAvatars = reward && !current.unlockedAvatars.includes(reward)
     ? [...current.unlockedAvatars, reward]
     : current.unlockedAvatars;
-  const updated = { ...current, completedLevels, unlockedAvatars };
-  await writeGameData(updated);
+  const previousBest = current.bestMoves[levelId];
+  const bestMoves = {
+    ...current.bestMoves,
+    [levelId]: previousBest === undefined ? moves : Math.min(previousBest, moves),
+  };
+  const updated = { ...current, completedLevels, unlockedAvatars, bestMoves };
+  await writeVillageGameData(updated);
   return updated;
 }
 
-export async function saveGameSelection(
-  selection: Partial<Pick<GameData, 'selectedLevel' | 'equippedAvatar'>>,
-): Promise<GameData> {
-  const current = await getGameData();
-  const updated: GameData = {
+export async function saveVillageSelection(
+  selection: Partial<Pick<VillageGameData, 'selectedLevel' | 'equippedAvatar'>>,
+): Promise<VillageGameData> {
+  const current = await getVillageGameData();
+  const updated: VillageGameData = {
     ...current,
     ...(typeof selection.selectedLevel === 'number' ? { selectedLevel: selection.selectedLevel } : {}),
     ...(selection.equippedAvatar && isAvatarId(selection.equippedAvatar)
       ? { equippedAvatar: selection.equippedAvatar }
       : {}),
   };
-  await writeGameData(updated);
+  await writeVillageGameData(updated);
   return updated;
 }
 
-export async function clearGameData(): Promise<void> {
-  try {
-    await AsyncStorage.multiRemove([GAME_STORAGE_KEY, '@aguadiaria:game']);
-  } catch (error) {
-    console.warn('No se pudo borrar el progreso del juego:', error);
-  }
-}
 
