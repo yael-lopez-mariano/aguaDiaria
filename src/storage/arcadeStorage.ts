@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { CharacterId } from '../components/game/characters/types';
+import { BOTTLE_GAME_STORAGE_KEY } from './bottleGameStorage';
 import { THERMOS_GAME_STORAGE_KEY } from './thermosGameStorage';
 import { VILLAGE_GAME_STORAGE_KEY } from './villageGameStorage';
 
@@ -51,10 +52,15 @@ export async function saveArcadeData(changes: Partial<ArcadeData>): Promise<Arca
   return updated;
 }
 
-/** Borra el progreso de los dos juegos y las preferencias de la Zona de juegos. */
+/** Borra el progreso de los tres juegos y las preferencias de la Zona de juegos. */
 export async function clearAllGameData(): Promise<void> {
   try {
-    await AsyncStorage.multiRemove([ARCADE_STORAGE_KEY, THERMOS_GAME_STORAGE_KEY, VILLAGE_GAME_STORAGE_KEY]);
+    await AsyncStorage.multiRemove([
+      ARCADE_STORAGE_KEY,
+      THERMOS_GAME_STORAGE_KEY,
+      VILLAGE_GAME_STORAGE_KEY,
+      BOTTLE_GAME_STORAGE_KEY,
+    ]);
   } catch (error) {
     console.warn('No se pudo borrar el progreso de los juegos:', error);
   }

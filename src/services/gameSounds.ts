@@ -7,7 +7,7 @@ import { AudioPlayer, createAudioPlayer, setAudioModeAsync } from 'expo-audio';
  * `scripts/generate-sounds.js` (tonos y ruido filtrado), así que no tienen licencias de
  * terceros. Siguiendo la recomendación de expo-audio para efectos cortos,
  * se crea un reproductor por sonido y se reutiliza (seekTo(0) + play()).
- * Los sonidos que suenan muy seguido (atrapar gotas, girar tuberías) usan
+ * Los sonidos que suenan muy seguido (atrapar gotas, girar tuberías, combinar botellas) usan
  * un pequeño grupo de reproductores para que puedan encimarse.
  */
 
@@ -26,12 +26,17 @@ const SOURCES = {
   spin: require('../../assets/sounds/spin.wav'),
   jump: require('../../assets/sounds/jump.wav'),
   wave: require('../../assets/sounds/wave.wav'),
+  match: require('../../assets/sounds/match.wav'),
+  shine: require('../../assets/sounds/shine.wav'),
+  blast: require('../../assets/sounds/blast.wav'),
+  nope: require('../../assets/sounds/nope.wav'),
+  tick: require('../../assets/sounds/tick.wav'),
 } as const;
 
 export type GameSound = keyof typeof SOURCES;
 
-const POOL_SIZE: Partial<Record<GameSound, number>> = { catch: 3, rotate: 3, tap: 2 };
-const VOLUME: Partial<Record<GameSound, number>> = { tap: 0.5, rotate: 0.7, dance: 0.8 };
+const POOL_SIZE: Partial<Record<GameSound, number>> = { catch: 3, rotate: 3, tap: 2, match: 3 };
+const VOLUME: Partial<Record<GameSound, number>> = { tap: 0.5, rotate: 0.7, dance: 0.8, tick: 0.6 };
 
 const pools: Partial<Record<GameSound, { players: AudioPlayer[]; next: number }>> = {};
 let enabled = true;

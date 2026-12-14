@@ -1,9 +1,11 @@
-// Uso: node scripts/generate-sounds.js assets/sounds
+// Uso: node scripts/generate-sounds.js assets/sounds [nombre1,nombre2]
+// Con la lista opcional solo se regeneran esos sonidos (el ruido es aleatorio).
 // Sintetizador mínimo: genera efectos de sonido originales en WAV (22050 Hz, 16 bits, mono).
 const fs = require('fs');
 const path = require('path');
 const SR = 22050;
 const out = process.argv[2];
+const only = process.argv[3] ? process.argv[3].split(',') : null;
 
 function wav(samples) {
   const data = Buffer.alloc(samples.length * 2);
@@ -44,6 +46,7 @@ function noise(b, start, dur, { vol = 0.5, d = dur / 3, lp = 0.2 } = {}) {
 }
 const N = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI → Hz
 function save(name, b) {
+  if (only && !only.includes(name)) return;
   // Normaliza suave y aplica un fade-out corto para evitar clics.
   let peak = 0; b.forEach((v) => (peak = Math.max(peak, Math.abs(v))));
   const g = peak > 0.9 ? 0.9 / peak : 1;
@@ -86,4 +89,14 @@ function save(name, b) {
 { const b = buf(0.45); note(b, 0, 0.45, 180, 520, { vol: 0.6, d: 0.15, vib: 40 }); save('jump', b); }
 // Emote: saludar (chirp doble)
 { const b = buf(0.35); note(b, 0, 0.12, 1000, 1500, { vol: 0.4, d: 0.05 }); note(b, 0.15, 0.15, 1100, 1800, { vol: 0.4, d: 0.06 }); save('wave', b); }
+// Botellas: combinar (pop burbujeante)
+{ const b = buf(0.22); note(b, 0, 0.12, 520, 1250, { vol: 0.55, d: 0.04 }); note(b, 0.06, 0.14, 780, 1700, { type: 'tri', vol: 0.3, d: 0.05 }); noise(b, 0, 0.05, { vol: 0.15, d: 0.01, lp: 0.8 }); save('match', b); }
+// Botellas: se forma una brillante (destello ascendente)
+{ const b = buf(0.7); [79, 83, 86, 91, 95].forEach((n, i) => note(b, i * 0.05, 0.4, N(n), N(n), { vol: 0.22, d: 0.12 })); note(b, 0, 0.6, N(67), N(79), { type: 'tri', vol: 0.25, d: 0.25, vib: 6 }); save('shine', b); }
+// Botellas: explota una brillante (splash grande)
+{ const b = buf(0.8); noise(b, 0, 0.8, { vol: 0.7, d: 0.2, lp: 0.25 }); note(b, 0, 0.35, 700, 160, { vol: 0.5, d: 0.12 }); [0.1, 0.2, 0.3].forEach((t, i) => note(b, t, 0.12, 900 + i * 300, 1500 + i * 300, { vol: 0.2, d: 0.04 })); save('blast', b); }
+// Botellas: intercambio inválido
+{ const b = buf(0.22); note(b, 0, 0.09, 330, 300, { type: 'square', vol: 0.15, d: 0.04 }); note(b, 0.11, 0.1, 250, 220, { type: 'square', vol: 0.15, d: 0.04 }); save('nope', b); }
+// Botellas: últimos segundos (tic de reloj)
+{ const b = buf(0.08); note(b, 0, 0.08, 1500, 1400, { type: 'tri', vol: 0.4, d: 0.015 }); noise(b, 0, 0.02, { vol: 0.2, d: 0.005, lp: 0.9 }); save('tick', b); }
 console.log('ok');

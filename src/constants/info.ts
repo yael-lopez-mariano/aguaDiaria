@@ -90,7 +90,7 @@ export const INFO = {
   arcade: {
     title: 'Zona de juegos',
     points: [
-      'Aquí están los dos juegos: Llena el termo y El pueblo sin agua. Tócalos para jugar.',
+      'Aquí están los tres juegos: Llena el termo, El pueblo sin agua y Botellas brillantes. Tócalos para jugar.',
       'Tu personaje te acompaña: usa los emotes para que baile, gire, salte, salude o haga fiesta.',
       'Desbloqueas personajes nuevos jugando a los dos juegos; son solo visuales y no cambian las reglas.',
       'Puedes silenciar los efectos de sonido con el botón 🔊 cuando quieras.',

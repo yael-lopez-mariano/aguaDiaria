@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import InfoButton from '../components/InfoButton';
 import { SoundToggle } from '../components/game/GameTopBar';
 import Thermos from '../components/game/Thermos';
+import WaterBottle from '../components/game/WaterBottle';
 import CharacterStage from '../components/game/characters/CharacterStage';
 import {
   ArcadeProgress,
@@ -17,18 +18,21 @@ import {
   isCharacterUnlocked,
   RARITY_COLORS,
 } from '../components/game/characters';
+import { BOTTLE_LEVELS } from '../constants/bottleGame';
 import { colors } from '../constants/colors';
 import { getSkin, LEVELS as THERMOS_LEVELS } from '../constants/gameThemes';
 import { INFO } from '../constants/info';
 import { LEVELS as VILLAGE_LEVELS } from '../constants/villageGame';
 import { GameSound, playGameSound, setGameSoundEnabled } from '../services/gameSounds';
 import { ArcadeData, DEFAULT_ARCADE_DATA, getArcadeData, saveArcadeData } from '../storage/arcadeStorage';
+import { BottleGameData, EMPTY_BOTTLE_DATA, getBottleGameData } from '../storage/bottleGameStorage';
 import { EMPTY_THERMOS_DATA, getThermosGameData, ThermosGameData } from '../storage/thermosGameStorage';
 import { EMPTY_VILLAGE_DATA, getVillageGameData, VillageGameData } from '../storage/villageGameStorage';
+import BottleGameScreen from './BottleGameScreen';
 import ThermosGameScreen from './ThermosGameScreen';
 import VillageGameScreen from './VillageGameScreen';
 
-type ArcadeView = 'hub' | 'thermos' | 'village';
+type ArcadeView = 'hub' | 'thermos' | 'village' | 'bottles';
 
 const EMOTE_SOUNDS: Record<EmoteId, GameSound> = {
   dance: 'dance',
@@ -42,7 +46,7 @@ const EMOTE_SOUNDS: Record<EmoteId, GameSound> = {
  * Pestaña "Jugar": la Zona de juegos.
  *
  * Muestra al personaje equipado (con emotes para bailar), las tarjetas de
- * los dos juegos con su avance y la colección de personajes. Al elegir un
+ * los tres juegos con su avance y la colección de personajes. Al elegir un
  * juego lo abre dentro de la misma pestaña, con un botón para volver.
  */
 export default function GameScreen() {
@@ -50,16 +54,23 @@ export default function GameScreen() {
   const [arcade, setArcade] = useState<ArcadeData>(DEFAULT_ARCADE_DATA);
   const [thermos, setThermos] = useState<ThermosGameData>(EMPTY_THERMOS_DATA);
   const [village, setVillage] = useState<VillageGameData>(EMPTY_VILLAGE_DATA);
+  const [bottles, setBottles] = useState<BottleGameData>(EMPTY_BOTTLE_DATA);
   const [loaded, setLoaded] = useState(false);
   const [emote, setEmote] = useState<{ id: EmoteId; key: number } | null>(null);
   const [newCharacters, setNewCharacters] = useState<CharacterId[]>([]);
 
   const refresh = useCallback(async () => {
-    const [a, t, v] = await Promise.all([getArcadeData(), getThermosGameData(), getVillageGameData()]);
+    const [a, t, v, b] = await Promise.all([
+      getArcadeData(),
+      getThermosGameData(),
+      getVillageGameData(),
+      getBottleGameData(),
+    ]);
     setGameSoundEnabled(a.soundEnabled);
     setArcade(a);
     setThermos(t);
     setVillage(v);
+    setBottles(b);
     setLoaded(true);
   }, []);
 
@@ -132,6 +143,16 @@ export default function GameScreen() {
       />
     );
   }
+  if (view === 'bottles') {
+    return (
+      <BottleGameScreen
+        onBack={backToHub}
+        characterId={equippedCharacter.id}
+        soundEnabled={arcade.soundEnabled}
+        onToggleSound={toggleSound}
+      />
+    );
+  }
   if (view === 'village') {
     return <VillageGameScreen onBack={backToHub} soundEnabled={arcade.soundEnabled} onToggleSound={toggleSound} />;
   }
@@ -140,6 +161,8 @@ export default function GameScreen() {
   const thermosMaxLevel = THERMOS_LEVELS.filter(
     (level) => level.id === 1 || (thermos.levelStars[level.id - 1] ?? 0) >= 10,
   ).length;
+  const bottleStars = BOTTLE_LEVELS.reduce((sum, level) => sum + (bottles.levelStars[level.id] ?? 0), 0);
+  const bottleLevelsPassed = BOTTLE_LEVELS.filter((level) => (bottles.levelStars[level.id] ?? 0) > 0).length;
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>
@@ -213,6 +236,23 @@ export default function GameScreen() {
               <View style={styles.gameStats}>
                 <Text style={styles.gameStat}>✅ {village.completedLevels.length}/{VILLAGE_LEVELS.length}</Text>
                 <Text style={styles.gameStat}>💧 {village.unlockedAvatars.length}/5 avatares</Text>
+              </View>
+            </View>
+            <Text style={styles.playArrow}>▶</Text>
+          </LinearGradient>
+        </Pressable>
+
+        <Pressable onPress={() => openGame('bottles')} style={({ pressed }) => [styles.gameCardWrap, pressed && styles.pressed]}>
+          <LinearGradient colors={['#1E1B4B', '#4338CA', '#38BDF8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gameCard}>
+            <View style={styles.gameBottles}>
+              <WaterBottle color={0} shiny size={56} row={0} col={0} spawnOffset={0} clearing={false} selected={false} hinted={false} />
+            </View>
+            <View style={styles.gameCopy}>
+              <Text style={styles.gameTitle}>Botellas brillantes</Text>
+              <Text style={styles.gameSubtitle}>Junta 3 del mismo color antes de que se acabe el tiempo.</Text>
+              <View style={styles.gameStats}>
+                <Text style={styles.gameStat}>✅ {bottleLevelsPassed}/{BOTTLE_LEVELS.length}</Text>
+                <Text style={styles.gameStat}>⭐ {bottleStars}/{BOTTLE_LEVELS.length * 3}</Text>
               </View>
             </View>
             <Text style={styles.playArrow}>▶</Text>
@@ -314,6 +354,7 @@ const styles = StyleSheet.create({
   gameCardWrap: { marginBottom: 12, borderRadius: 24, shadowColor: '#0B3954', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.25, shadowRadius: 12, elevation: 5 },
   gameCard: { flexDirection: 'row', alignItems: 'center', padding: 16, borderRadius: 24, minHeight: 110 },
   gameEmoji: { fontSize: 44, marginRight: 12 },
+  gameBottles: { width: 56, height: 56, marginRight: 12 },
   gameThermos: { width: 56, height: 80, marginRight: 14, alignItems: 'center', justifyContent: 'center', transform: [{ scale: 0.8 }] },
   gameCopy: { flex: 1 },
   gameTitle: { fontSize: 19, fontWeight: '900', color: '#FFFFFF' },
