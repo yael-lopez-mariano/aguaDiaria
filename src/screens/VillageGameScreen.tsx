@@ -276,7 +276,7 @@ export default function VillageGameScreen({ onBack, soundEnabled, onToggleSound 
                       <Text style={styles.primaryButtonText}>{gameData.equippedAvatar === rewardAvatar.id ? '✓ Avatar en uso' : 'Usar avatar'}</Text>
                     </Pressable>
                     <Pressable onPress={nextLevel} style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}>
-                      <Text style={styles.secondaryButtonText}>{isLastLevel ? 'Siguiente nivel' : 'Siguiente nivel →'}</Text>
+                      <Text style={styles.secondaryButtonText}>{isLastLevel ? '↺ Volver al nivel 1' : 'Siguiente nivel →'}</Text>
                     </Pressable>
                   </View>
                 </View>

@@ -2,6 +2,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   LayoutChangeEvent,
   PanResponder,
   Pressable,
@@ -57,6 +58,8 @@ interface Popup {
 }
 
 const HINT_DELAY_MS = 6000;
+/** Fondo de las tarjetas de niveles bloqueados (gris pizarra, legible con texto blanco). */
+const LOCKED_GRADIENT = ['#475569', '#64748B', '#94A3B8'] as const;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function starsText(stars: number) {
@@ -207,12 +210,22 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
     return () => clearInterval(interval);
   }, [phase, finishGame]);
 
-  const pauseGame = () => {
+  const pauseGame = useCallback((withSound = true) => {
     if (phaseRef.current !== 'playing') return;
-    playGameSound('tap');
+    if (withSound) playGameSound('tap');
     remainingRef.current = Math.max(0, endAtRef.current - Date.now());
+    phaseRef.current = 'paused';
     setPhase('paused');
-  };
+  }, []);
+
+  // Si sales de la app (llamada, otra app, bloqueo de pantalla) el reloj se
+  // pausa solo: el tiempo no debe correr mientras no estás jugando.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') pauseGame(false);
+    });
+    return () => subscription.remove();
+  }, [pauseGame]);
 
   const resumeGame = () => {
     playGameSound('tap');
@@ -434,10 +447,10 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
                 style={({ pressed }) => [styles.levelWrap, pressed && styles.pressed]}
               >
                 <LinearGradient
-                  colors={candidate.gradient}
+                  colors={unlocked ? candidate.gradient : LOCKED_GRADIENT}
                   start={{ x: 0, y: 0 }}
                   end={{ x: 1, y: 1 }}
-                  style={[styles.levelCard, !unlocked && styles.levelLocked]}
+                  style={styles.levelCard}
                 >
                   <View style={styles.levelNumber}>
                     <Text style={styles.levelNumberText}>{unlocked ? candidate.id : '🔒'}</Text>
@@ -490,7 +503,7 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
       <SafeAreaView style={styles.flex} edges={['top', 'left', 'right']}>
         <StatusBar barStyle="light-content" />
         <View style={styles.playBar}>
-          <Pressable onPress={pauseGame} style={({ pressed }) => [styles.pauseButton, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="Pausa">
+          <Pressable onPress={() => pauseGame()} style={({ pressed }) => [styles.pauseButton, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel="Pausa">
             <Text style={styles.pauseText}>⏸ Pausa</Text>
           </Pressable>
           <Text style={styles.playLevel}>
@@ -657,7 +670,6 @@ const styles = StyleSheet.create({
   sectionTitle: { marginTop: 20, marginBottom: 10, fontSize: 18, fontWeight: '900', color: colors.textPrimary },
   levelWrap: { marginBottom: 10, borderRadius: 22 },
   levelCard: { flexDirection: 'row', alignItems: 'center', padding: 14, borderRadius: 22 },
-  levelLocked: { opacity: 0.5 },
   levelNumber: {
     width: 44,
     height: 44,
@@ -671,7 +683,7 @@ const styles = StyleSheet.create({
   levelCopy: { flex: 1 },
   levelName: { fontSize: 17, fontWeight: '900', color: '#FFFFFF' },
   levelInfo: { marginTop: 2, fontSize: 12, fontWeight: '700', color: 'rgba(255,255,255,0.92)' },
-  levelStars: { marginLeft: 6, fontSize: 14 },
+  levelStars: { marginLeft: 6, fontSize: 14, color: 'rgba(255,255,255,0.85)' },
   howTo: { marginTop: 8, padding: 16, borderRadius: 22, backgroundColor: colors.card },
   howToTitle: { fontSize: 16, fontWeight: '900', color: colors.textPrimary, marginBottom: 6 },
   howToText: { fontSize: 13, lineHeight: 19, color: colors.textSecondary, marginTop: 2 },
@@ -705,7 +717,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     overflow: 'hidden',
   },
-  boardArea: { flex: 1, alignItems: 'center', justifyContent: 'flex-start', paddingHorizontal: 8, paddingBottom: 8 },
+  boardArea: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8, paddingBottom: 12 },
   boardFrame: {
     padding: 6,
     borderRadius: 20,

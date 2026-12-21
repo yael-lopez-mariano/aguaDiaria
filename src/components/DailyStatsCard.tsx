@@ -34,6 +34,13 @@ function Stat({ value, label }: StatProps) {
 export default function DailyStatsCard({ summary, goalMl }: DailyStatsCardProps) {
   const percentOfGoal = Math.round((summary.totalMl / goalMl) * 100);
   const statusMessage = getHydrationStatusMessage(percentOfGoal);
+  // El color del mensaje acompaña al estado: verde si ya cumpliste, azul si vas bien, ámbar si falta mucho.
+  const statusTone =
+    percentOfGoal >= 100
+      ? { backgroundColor: colors.successSoft, color: colors.successDark }
+      : percentOfGoal >= 50
+        ? { backgroundColor: colors.infoSoft, color: colors.info }
+        : { backgroundColor: colors.warningSoft, color: colors.warning };
 
   return (
     <View style={styles.container}>
@@ -50,8 +57,8 @@ export default function DailyStatsCard({ summary, goalMl }: DailyStatsCardProps)
 
       <DailyProgressBar totalMl={summary.totalMl} goalMl={goalMl} />
 
-      <View style={styles.statusBadge}>
-        <Text style={styles.statusText}>{statusMessage}</Text>
+      <View style={[styles.statusBadge, { backgroundColor: statusTone.backgroundColor }]}>
+        <Text style={[styles.statusText, { color: statusTone.color }]}>{statusMessage}</Text>
       </View>
     </View>
   );

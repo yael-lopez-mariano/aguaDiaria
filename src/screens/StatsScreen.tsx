@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AppState, AppStateStatus, ScrollView, StatusBar, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,9 +7,9 @@ import GoalSettingCard from '../components/GoalSettingCard';
 import TodayHistoryList from '../components/TodayHistoryList';
 import WeeklyStatsCard from '../components/WeeklyStatsCard';
 import { colors } from '../constants/colors';
+import { useTodayKey } from '../hooks/useTodayKey';
 import { filterEntriesByDate, getAllEntries } from '../storage/waterStorage';
 import { WaterEntry } from '../types/water';
-import { getTodayKey } from '../utils/date';
 import { calculateDailySummary, calculateWeeklySummary } from '../utils/waterSummary';
 
 interface StatsScreenProps {
@@ -27,6 +27,8 @@ interface StatsScreenProps {
 export default function StatsScreen({ dailyGoalMl, onChangeGoal }: StatsScreenProps) {
   const [allEntries, setAllEntries] = useState<WaterEntry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  // Cambia a medianoche: "hoy" y "esta semana" se recalculan solos.
+  const todayKey = useTodayKey();
 
   const loadEntries = useCallback(async () => {
     const entries = await getAllEntries();
@@ -50,9 +52,14 @@ export default function StatsScreen({ dailyGoalMl, onChangeGoal }: StatsScreenPr
     return () => subscription.remove();
   }, [loadEntries]);
 
-  const todayEntries = filterEntriesByDate(allEntries, getTodayKey());
+  const todayEntries = useMemo(() => filterEntriesByDate(allEntries, todayKey), [allEntries, todayKey]);
   const dailySummary = calculateDailySummary(todayEntries);
-  const weeklySummary = calculateWeeklySummary(allEntries, dailyGoalMl);
+  // `todayKey` está en las dependencias para que la semana se recorra al cambiar el día.
+  const weeklySummary = useMemo(
+    () => calculateWeeklySummary(allEntries, dailyGoalMl),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [allEntries, dailyGoalMl, todayKey],
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'left', 'right']}>

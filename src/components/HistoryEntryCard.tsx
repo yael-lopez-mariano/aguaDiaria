@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../constants/colors';
 import { WaterEntry } from '../types/water';
 import { confirmDestructiveAction } from '../utils/confirm';
+import { formatLongDate } from '../utils/date';
 
 interface HistoryEntryCardProps {
   entry: WaterEntry;
@@ -22,7 +23,7 @@ export default function HistoryEntryCard({ entry, onDelete }: HistoryEntryCardPr
     confirmDestructiveAction(
       {
         title: 'Eliminar registro',
-        message: `¿Quieres eliminar el registro de ${entry.amountMl} ml del ${entry.date} a las ${entry.time}?`,
+        message: `¿Quieres eliminar el registro de ${entry.amountMl} ml del ${formatLongDate(entry.date)} a las ${entry.time}?`,
         confirmLabel: 'Eliminar',
       },
       () => {
@@ -42,11 +43,16 @@ export default function HistoryEntryCard({ entry, onDelete }: HistoryEntryCardPr
       <Text style={styles.itemEmoji}>💧</Text>
       <View style={styles.itemTextBlock}>
         <Text style={styles.itemAmount}>{entry.amountMl} ml</Text>
-        <Text style={styles.itemDateTime}>
-          {entry.date} · {entry.time}
-        </Text>
+        {/* El día ya está elegido arriba: aquí basta con la hora. */}
+        <Text style={styles.itemDateTime}>🕒 {entry.time}</Text>
       </View>
-      <Pressable onPress={confirmDelete} style={styles.deleteButton} hitSlop={8}>
+      <Pressable
+        onPress={confirmDelete}
+        style={({ pressed }) => [styles.deleteButton, pressed && styles.deleteButtonPressed]}
+        hitSlop={8}
+        accessibilityRole="button"
+        accessibilityLabel={`Eliminar el registro de ${entry.amountMl} ml de las ${entry.time}`}
+      >
         <Text style={styles.deleteIcon}>🗑️</Text>
       </Pressable>
     </Animated.View>
@@ -89,6 +95,9 @@ const styles = StyleSheet.create({
     backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  deleteButtonPressed: {
+    backgroundColor: colors.dangerSoft,
   },
   deleteIcon: {
     fontSize: 17,

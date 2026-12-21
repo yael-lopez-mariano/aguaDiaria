@@ -56,10 +56,34 @@ export function getLastDateKeys(days: number): string[] {
 }
 
 const WEEKDAY_LABELS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+const WEEKDAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const MONTH_NAMES = [
+  'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+  'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+];
+
+function parseDateKey(dateKey: string): Date {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
 
 /** Convierte una llave de fecha 'YYYY-MM-DD' en su abreviatura de día (Lun, Mar, ...). */
 export function formatWeekdayLabel(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
-  return WEEKDAY_LABELS[date.getDay()];
+  return WEEKDAY_LABELS[parseDateKey(dateKey).getDay()];
+}
+
+/**
+ * Fecha completa y fácil de leer: 'sábado 19 de diciembre' (y el año solo
+ * si no es el actual). No usa Intl para verse igual en cualquier celular.
+ */
+export function formatLongDate(dateKey: string): string {
+  const date = parseDateKey(dateKey);
+  const base = `${WEEKDAY_NAMES[date.getDay()]} ${date.getDate()} de ${MONTH_NAMES[date.getMonth()]}`;
+  return date.getFullYear() === new Date().getFullYear() ? base : `${base} de ${date.getFullYear()}`;
+}
+
+/** Milisegundos que faltan para la siguiente medianoche (más un segundo de margen). */
+export function msUntilNextDay(now: Date = new Date()): number {
+  const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 1);
+  return next.getTime() - now.getTime();
 }

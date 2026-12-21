@@ -1,17 +1,15 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../constants/colors';
-import InfoButton from './InfoButton';
 import { INFO } from '../constants/info';
+import { GOAL_STEP_ML, MAX_GOAL_ML, MIN_GOAL_ML } from '../constants/water';
+import { formatLiters } from '../utils/format';
+import InfoButton from './InfoButton';
 
 interface GoalSettingCardProps {
   goalMl: number;
   onChangeGoal: (newGoalMl: number) => void;
 }
-
-const STEP_ML = 250;
-const MIN_GOAL_ML = 500;
-const MAX_GOAL_ML = 5000;
 
 /**
  * Tarjeta que deja al usuario ajustar su meta diaria de hidratación en
@@ -23,11 +21,11 @@ export default function GoalSettingCard({ goalMl, onChangeGoal }: GoalSettingCar
   const canIncrease = goalMl < MAX_GOAL_ML;
 
   const decrease = () => {
-    if (canDecrease) onChangeGoal(Math.max(goalMl - STEP_ML, MIN_GOAL_ML));
+    if (canDecrease) onChangeGoal(Math.max(goalMl - GOAL_STEP_ML, MIN_GOAL_ML));
   };
 
   const increase = () => {
-    if (canIncrease) onChangeGoal(Math.min(goalMl + STEP_ML, MAX_GOAL_ML));
+    if (canIncrease) onChangeGoal(Math.min(goalMl + GOAL_STEP_ML, MAX_GOAL_ML));
   };
 
   return (
@@ -42,19 +40,23 @@ export default function GoalSettingCard({ goalMl, onChangeGoal }: GoalSettingCar
 
       <View style={styles.controls}>
         <Pressable
-          style={[styles.button, !canDecrease && styles.buttonDisabled]}
+          style={({ pressed }) => [styles.button, !canDecrease && styles.buttonDisabled, pressed && styles.pressed]}
           onPress={decrease}
           disabled={!canDecrease}
+          accessibilityRole="button"
+          accessibilityLabel="Bajar la meta 250 ml"
         >
           <Text style={styles.buttonText}>−</Text>
         </Pressable>
 
-        <Text style={styles.goalText}>{(goalMl / 1000).toFixed(2)} L</Text>
+        <Text style={styles.goalText}>{formatLiters(goalMl)}</Text>
 
         <Pressable
-          style={[styles.button, !canIncrease && styles.buttonDisabled]}
+          style={({ pressed }) => [styles.button, !canIncrease && styles.buttonDisabled, pressed && styles.pressed]}
           onPress={increase}
           disabled={!canIncrease}
+          accessibilityRole="button"
+          accessibilityLabel="Subir la meta 250 ml"
         >
           <Text style={styles.buttonText}>+</Text>
         </Pressable>
@@ -111,6 +113,9 @@ const styles = StyleSheet.create({
   },
   buttonDisabled: {
     backgroundColor: colors.tealLight,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   buttonText: {
     color: colors.textOnPrimary,

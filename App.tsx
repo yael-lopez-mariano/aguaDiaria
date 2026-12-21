@@ -25,18 +25,6 @@ import {
 } from './src/services/notifications';
 import { clearAllGameData } from './src/storage/arcadeStorage';
 import { clearAllEntries } from './src/storage/waterStorage';
-import { DailySummary } from './src/types/water';
-
-// Resumen vacío: se usa al reprogramar recordatorios desde App.tsx,
-// donde no tenemos acceso al historial del día. Los recordatorios DAILY
-// se registran en el OS de todas formas; el cuerpo del mensaje se
-// actualiza la próxima vez que HomeScreen calcule el agua restante real.
-const EMPTY_SUMMARY: DailySummary = {
-  totalMl: 0,
-  count: 0,
-  drankInMorning: false,
-  drankInAfternoonOrNight: false,
-};
 
 /**
  * Punto de entrada de AguaDiaria.
@@ -51,18 +39,21 @@ const EMPTY_SUMMARY: DailySummary = {
  */
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
-  const { dailyGoalMl, updateDailyGoal } = useDailyGoal();
-  const { settings, updateSettings } = useAppSettings();
+  const { dailyGoalMl, isLoadingGoal, updateDailyGoal } = useDailyGoal();
+  const { settings, isLoadingSettings, updateSettings } = useAppSettings();
   const { userName, isLoadingUserName, saveUserName, resetUserName } = useUserName();
+  const isLoading = isLoadingUserName || isLoadingSettings || isLoadingGoal;
 
   // Cuando el usuario cambia la hora de recordatorio en Configuración,
   // HomeScreen está desmontado y no puede reprogramar. Este efecto lo hace
   // desde App.tsx para que el cambio surta efecto de inmediato en el celular.
+  // Esperamos a que carguen la meta y la configuración guardadas: antes se
+  // programaba un instante con los valores por defecto (aunque el usuario
+  // hubiera apagado los avisos). El resumen de hoy (`null`) lo lee el servicio.
   useEffect(() => {
-    if (Platform.OS !== 'web') {
-      syncWaterReminders(EMPTY_SUMMARY, settings, dailyGoalMl);
-    }
-  }, [settings, dailyGoalMl]);
+    if (isLoading || Platform.OS === 'web') return;
+    syncWaterReminders(null, settings, dailyGoalMl);
+  }, [isLoading, settings, dailyGoalMl]);
 
   // Al tocar la notificación "¡Vamos a jugar!" abrimos directo la pestaña Juego.
   useEffect(() => {
@@ -79,22 +70,29 @@ export default function App() {
   }, []);
 
   const handleClearAllData = useCallback(async () => {
-    await clearAllEntries();
-    await clearAllGameData();
-    await updateDailyGoal(DAILY_GOAL_ML);
-    await updateSettings(DEFAULT_SETTINGS);
-    // Cancelamos los recordatorios programados con la configuración anterior:
-    // si no lo hiciéramos, quedarían "huérfanos" sonando con horarios viejos.
-    await cancelAllWaterRemindersAsync();
-    // Borramos también el nombre guardado y volvemos a Inicio: así la app
-    // queda exactamente como recién instalada, bienvenida incluida.
-    await resetUserName();
-    setActiveTab('home');
+    try {
+      await clearAllEntries();
+      await clearAllGameData();
+      await updateDailyGoal(DAILY_GOAL_ML);
+      await updateSettings(DEFAULT_SETTINGS);
+      // Cancelamos los recordatorios programados con la configuración anterior:
+      // si no lo hiciéramos, quedarían "huérfanos" sonando con horarios viejos.
+      await cancelAllWaterRemindersAsync();
+    } catch (error) {
+      console.warn('No se pudo borrar todo por completo:', error);
+    } finally {
+      // Pase lo que pase, borramos el nombre y volvemos a Inicio: así la app
+      // queda como recién instalada, bienvenida incluida. (Antes, en la
+      // versión web, un error al cancelar avisos dejaba este paso sin hacer.)
+      await resetUserName();
+      setActiveTab('home');
+    }
   }, [updateDailyGoal, updateSettings, resetUserName]);
 
-  // Todavía no sabemos si hay un nombre guardado: esperamos antes de decidir
-  // qué mostrar, para no hacer parpadear la bienvenida en cada apertura.
-  if (isLoadingUserName) {
+  // Todavía no sabemos si hay un nombre guardado (ni la meta y la
+  // configuración): esperamos antes de decidir qué mostrar, para no hacer
+  // parpadear la bienvenida ni mostrar un instante la meta por defecto.
+  if (isLoading) {
     return null;
   }
 

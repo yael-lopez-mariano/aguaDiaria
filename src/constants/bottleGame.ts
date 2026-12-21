@@ -42,6 +42,7 @@ export interface BottleLevel {
   /** Cuántos colores distintos aparecen. */
   colors: number;
   size: number;
+  /** Fondo del nivel: tonos profundos para que el texto blanco y las botellas resalten. */
   gradient: readonly [string, string, string];
 }
 
@@ -50,11 +51,11 @@ export interface BottleLevel {
  * tablero de 8×8. Las metas se calibraron simulando cientos de partidas.
  */
 export const BOTTLE_LEVELS: BottleLevel[] = [
-  { id: 1, name: 'Manantial', seconds: 90, target: 1500, colors: 5, size: 7, gradient: ['#0EA5E9', '#38BDF8', '#BAE6FD'] },
-  { id: 2, name: 'Río', seconds: 80, target: 2200, colors: 5, size: 7, gradient: ['#0D9488', '#14B8A6', '#99F6E4'] },
-  { id: 3, name: 'Cascada', seconds: 70, target: 2600, colors: 5, size: 7, gradient: ['#4338CA', '#6366F1', '#C7D2FE'] },
-  { id: 4, name: 'Lago helado', seconds: 65, target: 3000, colors: 5, size: 8, gradient: ['#0E7490', '#22D3EE', '#CFFAFE'] },
-  { id: 5, name: 'Océano', seconds: 55, target: 3300, colors: 5, size: 8, gradient: ['#1E1B4B', '#1D4ED8', '#60A5FA'] },
+  { id: 1, name: 'Manantial', seconds: 90, target: 1500, colors: 5, size: 7, gradient: ['#075985', '#0284C7', '#38BDF8'] },
+  { id: 2, name: 'Río', seconds: 80, target: 2200, colors: 5, size: 7, gradient: ['#134E4A', '#0F766E', '#14B8A6'] },
+  { id: 3, name: 'Cascada', seconds: 70, target: 2600, colors: 5, size: 7, gradient: ['#312E81', '#4338CA', '#6366F1'] },
+  { id: 4, name: 'Lago helado', seconds: 65, target: 3000, colors: 5, size: 8, gradient: ['#164E63', '#0E7490', '#06B6D4'] },
+  { id: 5, name: 'Océano', seconds: 55, target: 3300, colors: 5, size: 8, gradient: ['#1E1B4B', '#1E3A8A', '#2563EB'] },
 ];
 
 export const POINTS_PER_BOTTLE = 10;

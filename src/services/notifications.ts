@@ -1,8 +1,12 @@
 import * as Notifications from 'expo-notifications';
 import { Platform } from 'react-native';
 import { colors } from '../constants/colors';
+import { filterEntriesByDate, getAllEntries } from '../storage/waterStorage';
 import { AppSettings, ReminderMoment } from '../types/settings';
 import { DailySummary } from '../types/water';
+import { getTodayKey } from '../utils/date';
+import { formatAmount } from '../utils/format';
+import { calculateDailySummary } from '../utils/waterSummary';
 
 /**
  * Servicio de notificaciones locales de AguaDiaria.
@@ -35,11 +39,8 @@ interface ReminderSlotConfig {
   moment: ReminderMoment;
   title: string;
   isStillNeeded: (summary: DailySummary) => boolean;
+  /** Mensaje con lo que falta para la meta; con 0 ml usa un mensaje sin cantidad. */
   buildBody: (remainingMl: number) => string;
-}
-
-function formatRemainingMl(remainingMl: number): string {
-  return remainingMl >= 1000 ? `${(remainingMl / 1000).toFixed(1)} L` : `${remainingMl} ml`;
 }
 
 /**
@@ -56,7 +57,9 @@ const REMINDER_SLOT_CONFIGS: ReminderSlotConfig[] = [
     title: 'AguaDiaria 🌅',
     isStillNeeded: (summary) => !summary.drankInMorning,
     buildBody: (remainingMl) =>
-      `💧 Buenos días. Para llegar a tu meta de hoy te faltan ${formatRemainingMl(remainingMl)}. ¡Empieza el día con un buen vaso de agua!`,
+      remainingMl > 0
+        ? `💧 Buenos días. Para llegar a tu meta de hoy te faltan ${formatAmount(remainingMl)}. ¡Empieza el día con un buen vaso de agua!`
+        : '💧 Buenos días. ¡Empieza el día con un buen vaso de agua!',
   },
   {
     id: 'agua-recordatorio-tarde',
@@ -64,7 +67,9 @@ const REMINDER_SLOT_CONFIGS: ReminderSlotConfig[] = [
     title: 'AguaDiaria ☀️',
     isStillNeeded: (summary) => !summary.drankInAfternoonOrNight,
     buildBody: (remainingMl) =>
-      `🚰 Vas a la mitad del día y aún te faltan ${formatRemainingMl(remainingMl)} para tu meta. Aprovecha y toma un poco de agua ahora.`,
+      remainingMl > 0
+        ? `🚰 Vas a la mitad del día y aún te faltan ${formatAmount(remainingMl)} para tu meta. Aprovecha y toma un poco de agua ahora.`
+        : '🚰 Una pausa para hidratarte te ayuda a seguir con energía. ¡Toma un poco de agua!',
   },
   {
     id: 'agua-recordatorio-noche',
@@ -72,22 +77,25 @@ const REMINDER_SLOT_CONFIGS: ReminderSlotConfig[] = [
     title: 'AguaDiaria 🌙',
     isStillNeeded: (summary) => !summary.drankInAfternoonOrNight,
     buildBody: (remainingMl) =>
-      `🌙 Antes de dormir te faltan ${formatRemainingMl(remainingMl)} para cerrar tu meta de hoy. Un último vaso de agua y listo.`,
+      remainingMl > 0
+        ? `🌙 Antes de dormir te faltan ${formatAmount(remainingMl)} para cerrar tu meta de hoy. Un último vaso de agua y listo.`
+        : '🌙 Un último vaso de agua antes de dormir y a descansar.',
   },
 ];
 
 // ── Invitación diaria a jugar ─────────────────────────────────────────────────
-// Un aviso al día para que la persona se despeje unos minutos con el juego
-// "Llena el termo". Al tocarlo la app abre directamente la pestaña Juego.
+// Un aviso al día para que la persona se despeje unos minutos en la Zona de
+// juegos. Al tocarlo la app abre directamente la pestaña Jugar.
 
 export const GAME_INVITE_ID = 'agua-invitacion-juego';
 const GAME_INVITE_TIME = { hour: 16, minute: 0 };
 const GAME_INVITE_TITLE = '¡Vamos a jugar! 🎮';
 const GAME_INVITE_MESSAGES = [
   '¿Un descanso de 2 minutos? Atrapa gotas, esquiva bombas y llena el termo 💧💣',
-  'Tu récord te está esperando 🏆 Entra a jugar "Llena el termo" y despéjate un rato',
-  'Hora de una pausa: cada 100 puntos es una estrella ⭐ ¿Cuántas consigues hoy?',
-  'Deja la pantalla de trabajo un momento y ven a llenar el termo 💧 (y de paso toma agua)',
+  'Tu récord te está esperando 🏆 Entra a la Zona de juegos y despéjate un rato',
+  'Junta botellitas del mismo color antes de que se acabe el tiempo ✨ ¿Llegas a la meta?',
+  'El pueblo sin agua te necesita 🏘️ Gira las tuberías y lleva agua a todas las casas',
+  'Deja la pantalla de trabajo un momento y ven a jugar 💧 (y de paso toma agua)',
 ];
 
 export function pickGameInviteMessage(): string {
@@ -135,7 +143,7 @@ const WEB_FUNNY_MESSAGES: Record<WebMoment, Array<(r: string) => string>> = {
 function pickWebMessage(moment: WebMoment, remainingMl: number): string {
   const pool = WEB_FUNNY_MESSAGES[moment];
   const fn = pool[Math.floor(Math.random() * pool.length)];
-  return fn(formatRemainingMl(remainingMl));
+  return fn(formatAmount(remainingMl));
 }
 
 let webReminderTimeouts: ReturnType<typeof setTimeout>[] = [];
@@ -168,7 +176,8 @@ async function scheduleWebReminders(
   const remainingMl = Math.max(dailyGoalMl - summary.totalMl, 0);
 
   for (const config of REMINDER_SLOT_CONFIGS) {
-    if (!config.isStillNeeded(summary)) continue;
+    // En web los avisos son solo de hoy: si ya llegaste a la meta, no hace falta insistir.
+    if (remainingMl <= 0 || !config.isStillNeeded(summary)) continue;
 
     const { hour, minute } = settings.reminderTimes[config.moment];
     const triggerDate = getTodayAt(hour, minute);
@@ -230,9 +239,38 @@ export async function ensureAndroidNotificationChannelAsync(): Promise<void> {
  * defecto, los recordatorios programados con la configuración anterior
  * quedarían "huérfanos" si no los cancelamos aquí.
  */
-export async function cancelAllWaterRemindersAsync(): Promise<void> {
-  clearWebReminderTimeouts();
-  await Notifications.cancelAllScheduledNotificationsAsync();
+export function cancelAllWaterRemindersAsync(): Promise<void> {
+  return enqueueSync(async () => {
+    clearWebReminderTimeouts();
+    // En web no hay notificaciones programadas en el sistema (y esta función
+    // de expo-notifications lanza un error ahí): basta con limpiar los timeouts.
+    if (Platform.OS !== 'web') {
+      await Notifications.cancelAllScheduledNotificationsAsync();
+    }
+  });
+}
+
+/**
+ * Cola de sincronización: App y la pantalla de Inicio pueden pedir
+ * reprogramar casi al mismo tiempo (por ejemplo, al abrir la app o al
+ * apagar los recordatorios). Si dos sincronizaciones se mezclaran, una
+ * podía volver a programar un aviso que la otra acababa de cancelar;
+ * en fila, la última siempre deja el estado correcto.
+ */
+let syncQueue: Promise<void> = Promise.resolve();
+
+function enqueueSync(task: () => Promise<void>): Promise<void> {
+  const run = syncQueue.catch(() => undefined).then(task);
+  syncQueue = run.catch((error) => {
+    console.warn('No se pudieron sincronizar los recordatorios:', error);
+  });
+  return syncQueue;
+}
+
+/** Resumen real de hoy leído del almacenamiento (para quien no lo tiene a mano, como App). */
+async function loadTodaySummary(): Promise<DailySummary> {
+  const entries = await getAllEntries();
+  return calculateDailySummary(filterEntriesByDate(entries, getTodayKey()));
 }
 
 export interface NotificationPermissionState {
@@ -285,18 +323,35 @@ function getTodayAt(hour: number, minute: number): Date {
  *
  * Llamar esta función cada vez que cambie la hora, la meta o la config
  * de notificaciones para que el celular siempre tenga el horario correcto.
+ * Las llamadas se atienden en orden (ver `enqueueSync`).
+ *
+ * @param summary Resumen de hoy; con `null` se lee de los registros guardados.
  */
-export async function syncWaterReminders(
+export function syncWaterReminders(
+  summary: DailySummary | null,
+  settings: AppSettings,
+  dailyGoalMl: number,
+): Promise<void> {
+  return enqueueSync(async () => {
+    const todaySummary = summary ?? (await loadTodaySummary());
+    if (Platform.OS === 'web') {
+      await scheduleWebReminders(todaySummary, settings, dailyGoalMl);
+      return;
+    }
+    await scheduleNativeReminders(todaySummary, settings, dailyGoalMl);
+  });
+}
+
+async function scheduleNativeReminders(
   summary: DailySummary,
   settings: AppSettings,
   dailyGoalMl: number,
 ): Promise<void> {
-  if (Platform.OS === 'web') {
-    await scheduleWebReminders(summary, settings, dailyGoalMl);
-    return;
-  }
-
-  const remainingMl = Math.max(dailyGoalMl - summary.totalMl, 0);
+  const now = Date.now();
+  const remainingTodayMl = Math.max(dailyGoalMl - summary.totalMl, 0);
+  // El canal debe existir antes de programar (App puede sincronizar sin que
+  // Inicio lo haya creado, por ejemplo al activar los avisos en Configuración).
+  if (settings.notificationsEnabled) await ensureAndroidNotificationChannelAsync();
 
   for (const config of REMINDER_SLOT_CONFIGS) {
     // Cancelamos primero para evitar duplicados al reprogramar.
@@ -305,14 +360,18 @@ export async function syncWaterReminders(
     if (!settings.notificationsEnabled) continue;
 
     const { hour, minute } = settings.reminderTimes[config.moment];
+    // El aviso es diario: si su hora de hoy aún no llega, el próximo suena
+    // hoy y usa lo que te falta ahora; si ya pasó, el próximo es mañana, que
+    // empieza desde cero, así que el mensaje usa la meta completa.
+    const firesToday = getTodayAt(hour, minute).getTime() > now;
+    const remainingMl = firesToday ? remainingTodayMl : dailyGoalMl;
 
     await Notifications.scheduleNotificationAsync({
       identifier: config.id,
       content: {
         title: config.title,
-        // Cuando la app está abierta usamos el agua restante real;
-        // cuando el celular dispara el aviso al día siguiente el mensaje
-        // es el que quedó guardado la última vez que se sincronizó.
+        // Si el celular repite el aviso otro día sin que abras la app, se
+        // muestra el último mensaje guardado (al abrirla se actualiza).
         body: config.buildBody(remainingMl),
         // Sin sound explícito: el canal v2 hereda el sonido del sistema.
       },

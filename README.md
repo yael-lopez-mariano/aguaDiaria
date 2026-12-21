@@ -18,7 +18,7 @@ celebrar cada vaso que tomas**, sin pedirte cuentas ni conexión a internet.
 ```mermaid
 flowchart LR
     A[💧 Registras un vaso\ncon un toque] --> B[📊 Ves tu progreso\nhacia la meta del día]
-    B --> C[🔔 Recibes recordatorios\nsolo si te falta]
+    B --> C[🔔 Recibes recordatorios\ncon lo que te falta]
     C --> D[🕒 Revisas tu historial\ny corriges si te equivocas]
     D --> E[⚙️ Ajustas tu meta y\nhorarios a tu ritmo]
     E --> A
@@ -32,27 +32,31 @@ hidratarse:
 | 👋 **Bienvenida personalizada** | La primera vez que abres la app te pregunta tu nombre, y desde ahí te saluda y arma frases motivadoras (y un poco chistosas) que lo incluyen, mezcladas al azar para que no se sientan repetitivas | Una app que te llama por tu nombre se siente hecha para ti, no como un formulario más |
 | 💧 **Registro rápido** | Sumar agua con un toque desde la pantalla principal | Si registrar cuesta trabajo, el hábito se abandona — por eso es lo más simple e inmediato posible |
 | 📊 **Progreso visual** | Un tanque animado que se llena hacia tu meta diaria | Ver el avance en tiempo real motiva a seguir, mucho más que un número suelto |
-| 🔔 **Recordatorios inteligentes y personalizados** | Notificaciones en la mañana, tarde y noche —solo si aún no llegaste a la meta—, con un mensaje que cambia según cuánta agua te falta y un sonido propio de "gota de agua" 💧🔊 | Un aviso que te dice justo lo que te falta (y suena distinto a cualquier otra app) se siente hecho para ti, no genérico |
+| 🔔 **Recordatorios personalizados** | Notificaciones diarias en la mañana, tarde y noche, a la hora que elijas, con un mensaje que dice cuánta agua te falta para tu meta (en la versión web, solo si todavía no la cumpliste) | Un aviso que te dice justo lo que te falta se siente hecho para ti, no genérico |
 | 🕒 **Historial editable** | Consulta tus registros por día, con fecha y hora, y borra los que te equivocaste | Un hábito se sostiene si confías en tus datos; poder corregirlos es parte de eso |
 | ⚙️ **Configuración a tu medida** | Cambia tu meta diaria, activa/desactiva avisos y ajusta sus horarios — y, si quieres empezar de cero, borra todos tus datos (registros, meta, recordatorios y nombre) con un solo botón y confirmación previa | Cada persona tiene rutinas distintas — la app debe adaptarse a ti, no al revés, e incluso "olvidarse" de ti si así lo pides |
-| 🎨 **Diseño cálido y animado** | Tarjetas redondeadas, degradados azules, ilustraciones de gotas y animaciones suaves | Una app de bienestar debe sentirse agradable de usar, no como una obligación más |
+| 🎮 **Zona de juegos** | Tres minijuegos de agua para tomar un descanso: *Llena el termo*, *El pueblo sin agua* y *Botellas brillantes*, con personajes desbloqueables y efectos de sonido | Una pausa divertida (y un aviso diario para jugar) ayuda a despejarse y a acordarse del agua |
+| 🎨 **Diseño cálido y animado** | Tarjetas redondeadas, degradados azules, ilustraciones de gotas, animaciones suaves y textos con buen contraste | Una app de bienestar debe sentirse agradable de usar, no como una obligación más |
 
 ---
 
 ## 🧭 Navegación de la app
 
-La app se organiza en **cuatro pestañas** accesibles desde la barra inferior:
+La app se organiza en **cinco pestañas** accesibles desde la barra inferior:
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│   🏠 Inicio      📊 Estadísticas    🕒 Historial   ⚙️ Ajustes │
-├─────────────────────────────────────────────────────────────┤
-│  • Progreso del día   • Resumen semanal • Registros por  • Meta diaria │
-│  • Botones rápidos    • Tendencias        fecha          • Notificaciones │
-│  • Resumen del día    • Meta editable   • Eliminar       • Horarios   │
-│                                            registros      • Borrar datos │
-└─────────────────────────────────────────────────────────────┘
-```
+| 🏠 Inicio | 📊 Estadísticas | 🕒 Historial | 🎮 Jugar | ⚙️ Ajustes |
+| --- | --- | --- | --- | --- |
+| Progreso del día | Resumen de hoy | Registros por fecha | Zona de juegos | Meta diaria |
+| Botones rápidos | Resumen semanal | Eliminar registros | Personajes y emotes | Recordatorios y horarios |
+| Resumen e historial de hoy | Meta editable | | 3 minijuegos | Borrar todos los datos |
+
+### 🎮 Los juegos
+
+- **Llena el termo**: mueve el termo para atrapar gotas y esquivar bombas; 6 niveles y skins que se desbloquean con estrellas.
+- **El pueblo sin agua**: gira tuberías hasta que el agua llegue a todas las casas; 5 niveles y avatares de recompensa.
+- **Botellas brillantes**: junta 3 o más botellitas del mismo color antes de que se acabe el tiempo. Con 4 o más se forma una botella brillante que explota en cruz. Son 5 niveles, cada uno con menos tiempo y más puntos por conseguir.
+
+Los efectos de sonido son originales: se generan con [`scripts/generate-sounds.js`](scripts/generate-sounds.js).
 
 ---
 
@@ -62,6 +66,7 @@ La app se organiza en **cuatro pestañas** accesibles desde la barra inferior:
 - **TypeScript**
 - **`@react-native-async-storage/async-storage`** — persistencia local
 - **`expo-notifications`** — recordatorios de hidratación
+- **`expo-audio`** — efectos de sonido de los juegos
 - **`expo-linear-gradient`** — degradados azul-blanco en toda la interfaz
 - **`react-native-safe-area-context`** — diseño adaptado a cualquier pantalla
 
@@ -97,14 +102,16 @@ App.tsx              Punto de entrada: maneja la navegación por pestañas
                      y comparte estado global (meta diaria, configuración)
 src/
   components/        Piezas de UI reutilizables (tarjetas, botones, etc.)
-  constants/         Colores, degradados y valores por defecto
-  hooks/             Hooks de estado (meta diaria, configuración, recordatorios)
-  screens/           Pantallas: Inicio, Estadísticas, Historial, Configuración
-  services/          Notificaciones locales (expo-notifications)
+    game/            Piezas de los juegos (termo, tuberías, botellas, personajes)
+  constants/         Colores, degradados, valores por defecto y reglas de los juegos
+  hooks/             Hooks de estado (meta diaria, configuración, recordatorios, fecha de hoy)
+  screens/           Pantallas: Inicio, Estadísticas, Historial, Configuración y juegos
+  services/          Notificaciones locales y efectos de sonido
   storage/           Persistencia con AsyncStorage
   types/             Tipos de TypeScript compartidos
-  utils/             Funciones auxiliares (fechas, resúmenes diarios)
-assets/              Ícono, splash screen e imágenes adaptativas de Android
+  utils/             Funciones auxiliares (fechas, formatos, resúmenes diarios)
+assets/              Ícono, splash screen, imágenes de Android y sonidos
+scripts/             Generador de los efectos de sonido
 ```
 
 ---
@@ -181,8 +188,8 @@ No necesitas hacer nada extra: estos archivos se copian automáticamente a
 > ⚠️ Importante: la versión web/PWA es útil para mostrar o probar la
 > interfaz desde un navegador y para que la gente la instale rápido sin
 > pasar por una tienda de apps, pero **no reemplaza a la app nativa**.
-> Las notificaciones programadas de `expo-notifications` (con su sonido de
-> gota de agua personalizado) son una función **nativa**: dependen de
+> Las notificaciones programadas de `expo-notifications` son una función
+> **nativa**: dependen de
 > Android/iOS y no funcionan igual —o no funcionan— dentro de un navegador,
 > incluso instalada como PWA. La experiencia completa, con recordatorios
 > reales y guardado persistente en el dispositivo, es la app que se instala

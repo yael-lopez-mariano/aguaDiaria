@@ -14,7 +14,8 @@ export type NotificationPermissionStatus = 'checking' | 'granted' | 'denied';
 /**
  * Hook que conecta la pantalla principal con el servicio de notificaciones:
  *
- *  1. Al montar, prepara el canal de Android y pide permiso si hace falta.
+ *  1. Al montar (si los recordatorios están activos), prepara el canal de
+ *     Android y pide permiso si hace falta.
  *  2. Cada vez que el resumen del día cambia (por ejemplo, al registrar
  *     agua), vuelve a sincronizar los recordatorios programados.
  *  3. Expone el estado del permiso y una función `requestPermission` para
@@ -70,12 +71,15 @@ export function useWaterReminders(
     if (Platform.OS !== 'web') Linking.openSettings();
   }, []);
 
+  // Solo pedimos permiso si los recordatorios están activos: si el usuario
+  // los apagó en Configuración, no tiene sentido mostrarle el diálogo.
   useEffect(() => {
+    if (!settings.notificationsEnabled) return;
     (async () => {
       await ensureAndroidNotificationChannelAsync();
       await ensurePermission();
     })();
-  }, [ensurePermission]);
+  }, [ensurePermission, settings.notificationsEnabled]);
 
   useEffect(() => {
     if (!isReady || permissionStatus !== 'granted') return;

@@ -57,7 +57,8 @@ export default function WelcomeScreen({ onSubmit }: WelcomeScreenProps) {
             value={name}
             onChangeText={setName}
             placeholder="Por ejemplo: Yael"
-            placeholderTextColor={colors.textSecondary}
+            // Más claro que el texto real, para que no parezca que ya está escrito.
+            placeholderTextColor="#94A9BF"
             style={styles.input}
             autoCapitalize="words"
             autoCorrect={false}

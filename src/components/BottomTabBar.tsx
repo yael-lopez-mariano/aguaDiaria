@@ -19,9 +19,20 @@ interface TabButtonProps {
 
 function TabButton({ label, emoji, isActive, onPress }: TabButtonProps) {
   return (
-    <Pressable style={styles.tabButton} onPress={onPress}>
-      <Text style={[styles.tabEmoji, isActive && styles.tabEmojiActive]}>{emoji}</Text>
-      <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]}>{label}</Text>
+    <Pressable
+      style={({ pressed }) => [styles.tabButton, pressed && styles.tabButtonPressed]}
+      onPress={onPress}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isActive }}
+      accessibilityLabel={label}
+    >
+      {/* La pestaña activa lleva una "píldora" de color detrás del ícono. */}
+      <View style={[styles.iconPill, isActive && styles.iconPillActive]}>
+        <Text style={[styles.tabEmoji, isActive && styles.tabEmojiActive]}>{emoji}</Text>
+      </View>
+      <Text style={[styles.tabLabel, isActive && styles.tabLabelActive]} numberOfLines={1}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -34,7 +45,7 @@ function TabButton({ label, emoji, isActive, onPress }: TabButtonProps) {
 export default function BottomTabBar({ activeTab, onChangeTab }: BottomTabBarProps) {
   return (
     <SafeAreaView edges={['bottom']} style={styles.safeArea}>
-      <View style={styles.container}>
+      <View style={styles.container} accessibilityRole="tablist">
         <TabButton
           label="Inicio"
           emoji="🏠"
@@ -73,20 +84,38 @@ export default function BottomTabBar({ activeTab, onChangeTab }: BottomTabBarPro
 const styles = StyleSheet.create({
   safeArea: {
     backgroundColor: colors.card,
+    shadowColor: '#0B3954',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 8,
   },
   container: {
     flexDirection: 'row',
     borderTopWidth: 1,
     borderTopColor: colors.border,
+    paddingTop: 6,
+    paddingBottom: 4,
   },
   tabButton: {
     flex: 1,
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 2,
+  },
+  tabButtonPressed: {
+    opacity: 0.7,
+  },
+  iconPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 3,
+    borderRadius: 14,
+  },
+  iconPillActive: {
+    backgroundColor: colors.tealSoft,
   },
   tabEmoji: {
     fontSize: 20,
-    opacity: 0.5,
+    opacity: 0.6,
   },
   tabEmojiActive: {
     opacity: 1,

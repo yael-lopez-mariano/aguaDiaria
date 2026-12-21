@@ -3,8 +3,9 @@ import { StyleSheet, Text, View } from 'react-native';
 import { colors } from '../constants/colors';
 import { INFO } from '../constants/info';
 import { WeeklySummary } from '../types/water';
+import { formatWeekdayLabel, getTodayKey } from '../utils/date';
+import { formatLiters } from '../utils/format';
 import InfoButton from './InfoButton';
-import { formatWeekdayLabel } from '../utils/date';
 
 interface WeeklyStatsCardProps {
   weeklySummary: WeeklySummary;
@@ -34,6 +35,8 @@ const CHART_HEIGHT = 70;
  * de un vistazo (verde = se cumplió la meta ese día).
  */
 export default function WeeklyStatsCard({ weeklySummary, goalMl }: WeeklyStatsCardProps) {
+  const todayKey = getTodayKey();
+
   return (
     <View style={styles.container}>
       <View style={styles.titleRow}>
@@ -42,8 +45,8 @@ export default function WeeklyStatsCard({ weeklySummary, goalMl }: WeeklyStatsCa
       </View>
 
       <View style={styles.statsRow}>
-        <Stat value={`${(weeklySummary.totalMl / 1000).toFixed(2)} L`} label="Total de la semana" />
-        <Stat value={`${(weeklySummary.averageMl / 1000).toFixed(2)} L`} label="Promedio diario" />
+        <Stat value={formatLiters(weeklySummary.totalMl)} label="Total de la semana" />
+        <Stat value={formatLiters(weeklySummary.averageMl)} label="Promedio diario" />
       </View>
       <View style={styles.statsRow}>
         <Stat value={`${weeklySummary.daysMetGoal} 🎯`} label="Días que cumpliste tu meta" />
@@ -55,9 +58,15 @@ export default function WeeklyStatsCard({ weeklySummary, goalMl }: WeeklyStatsCa
           const ratio = Math.min(day.totalMl / goalMl, 1);
           const barHeight = day.totalMl > 0 ? Math.max(ratio * CHART_HEIGHT, 4) : 0;
           const metGoal = day.totalMl >= goalMl;
+          const isToday = day.dateKey === todayKey;
 
           return (
-            <View key={day.dateKey} style={styles.barColumn}>
+            <View
+              key={day.dateKey}
+              style={styles.barColumn}
+              accessible
+              accessibilityLabel={`${isToday ? 'Hoy' : formatWeekdayLabel(day.dateKey)}: ${formatLiters(day.totalMl)}`}
+            >
               <View style={styles.barTrack}>
                 <View
                   style={[
@@ -66,10 +75,18 @@ export default function WeeklyStatsCard({ weeklySummary, goalMl }: WeeklyStatsCa
                   ]}
                 />
               </View>
-              <Text style={styles.barLabel}>{formatWeekdayLabel(day.dateKey)}</Text>
+              <Text style={[styles.barLabel, isToday && styles.barLabelToday]}>
+                {isToday ? 'Hoy' : formatWeekdayLabel(day.dateKey)}
+              </Text>
             </View>
           );
         })}
+      </View>
+      <View style={styles.legend}>
+        <View style={[styles.legendDot, { backgroundColor: colors.success }]} />
+        <Text style={styles.legendText}>Meta cumplida</Text>
+        <View style={[styles.legendDot, styles.legendSpacer, { backgroundColor: colors.teal }]} />
+        <Text style={styles.legendText}>Aún no</Text>
       </View>
     </View>
   );
@@ -135,6 +152,9 @@ const styles = StyleSheet.create({
     height: CHART_HEIGHT,
     width: 18,
     justifyContent: 'flex-end',
+    borderRadius: 6,
+    backgroundColor: colors.background,
+    overflow: 'hidden',
   },
   bar: {
     width: '100%',
@@ -142,6 +162,30 @@ const styles = StyleSheet.create({
   },
   barLabel: {
     marginTop: 6,
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  barLabelToday: {
+    fontWeight: '900',
+    color: colors.tealDark,
+  },
+  legend: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 12,
+  },
+  legendDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    marginRight: 6,
+  },
+  legendSpacer: {
+    marginLeft: 16,
+  },
+  legendText: {
     fontSize: 11,
     fontWeight: '600',
     color: colors.textSecondary,

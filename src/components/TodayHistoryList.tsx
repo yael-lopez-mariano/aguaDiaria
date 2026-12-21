@@ -11,8 +11,8 @@ interface TodayHistoryListProps {
 
 /**
  * Lista de los registros de hoy, del más reciente al más antiguo.
- * Sirve para que el usuario vea exactamente qué se guardó: cantidad,
- * fecha y hora de cada vaso o botella de agua.
+ * Sirve para que el usuario vea exactamente qué se guardó: cantidad y
+ * hora de cada vaso o botella de agua (la fecha es hoy, no hace falta repetirla).
  */
 export default function TodayHistoryList({ entries }: TodayHistoryListProps) {
   return (
@@ -31,9 +31,7 @@ export default function TodayHistoryList({ entries }: TodayHistoryListProps) {
           <View key={entry.id} style={styles.item}>
             <Text style={styles.itemEmoji}>💧</Text>
             <Text style={styles.itemAmount}>{entry.amountMl} ml</Text>
-            <Text style={styles.itemDateTime}>
-              {entry.date} · {entry.time}
-            </Text>
+            <Text style={styles.itemDateTime}>🕒 {entry.time}</Text>
           </View>
         ))
       )}

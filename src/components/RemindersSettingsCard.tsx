@@ -83,6 +83,7 @@ const styles = StyleSheet.create({
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    marginBottom: 8,
   },
   headerText: {
     flex: 1,

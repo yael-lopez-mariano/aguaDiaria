@@ -2,6 +2,10 @@
  * Paleta de AguaDiaria: azul agua para el tanque y elementos de "agua",
  * verde agua (teal) para botones, gráficas y elementos interactivos.
  * La combinación transmite frescura de laguna tropical.
+ *
+ * Los colores de texto cumplen el contraste mínimo recomendado (WCAG AA,
+ * 4.5:1) sobre las tarjetas blancas y el fondo claro: por eso el texto
+ * secundario y el teal oscuro son un poco más profundos que los acentos.
  */
 export const colors = {
   background: '#EAFAF8',
@@ -14,16 +18,28 @@ export const colors = {
 
   // Verde agua: botones de acción, gráficas, tab activo, interactivos
   teal: '#14B8A6',
-  tealDark: '#0D9488',
+  /** Teal para texto sobre fondos claros (el teal normal es muy claro para leerse). */
+  tealDark: '#0F766E',
   tealLight: '#99F6E4',
+  /** Fondo suave para chips y elementos seleccionados. */
+  tealSoft: '#CCFBF1',
 
   accent: '#14B8A6',
 
   textPrimary: '#0B3954',
-  textSecondary: '#5C7A99',
+  textSecondary: '#4A6785',
   textOnPrimary: '#FFFFFF',
 
   success: '#22C55E',
+  successDark: '#15803D',
+  successSoft: '#DCFCE7',
+  info: '#0369A1',
+  infoSoft: '#E0F2FE',
+  warning: '#B45309',
+  warningSoft: '#FEF3C7',
+  danger: '#DC2626',
+  dangerSoft: '#FEE2E2',
+
   shadow: 'rgba(20, 184, 166, 0.2)',
   border: '#CCFAF4',
 };

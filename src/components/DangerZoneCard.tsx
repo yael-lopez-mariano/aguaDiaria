@@ -23,7 +23,7 @@ export default function DangerZoneCard({ onConfirmClear }: DangerZoneCardProps) 
       {
         title: '¿Borrar todos tus datos?',
         message:
-          'Esto eliminará tus registros de agua, tu meta diaria, tus recordatorios, tus partidas del juego y tu nombre guardado en este celular. La app quedará como recién instalada y volverá a pedirte tu nombre. Esta acción no se puede deshacer.',
+          'Esto eliminará tus registros de agua, tu meta diaria, tus recordatorios, tu progreso en los juegos y tu nombre guardado en este celular. La app quedará como recién instalada y volverá a pedirte tu nombre. Esta acción no se puede deshacer.',
         confirmLabel: 'Borrar todo',
       },
       onConfirmClear,
@@ -35,9 +35,13 @@ export default function DangerZoneCard({ onConfirmClear }: DangerZoneCardProps) 
       <Text style={styles.title}>Zona de riesgo ⚠️</Text>
       <Text style={styles.subtitle}>
         Borra de forma permanente todo lo que AguaDiaria guardó en este celular: tus registros,
-        tu meta diaria, tus recordatorios, tus partidas del juego y tu nombre. Es como empezar de nuevo desde cero.
+        tu meta diaria, tus recordatorios, tu progreso en los juegos y tu nombre. Es como empezar de nuevo desde cero.
       </Text>
-      <Pressable style={styles.button} onPress={handlePress}>
+      <Pressable
+        style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+        onPress={handlePress}
+        accessibilityRole="button"
+      >
         <Text style={styles.buttonText}>Borrar todos los datos</Text>
       </Pressable>
     </View>
@@ -68,10 +72,13 @@ const styles = StyleSheet.create({
   },
   button: {
     marginTop: 16,
-    backgroundColor: '#E5484D',
+    backgroundColor: colors.danger,
     borderRadius: 16,
     paddingVertical: 14,
     alignItems: 'center',
+  },
+  buttonPressed: {
+    opacity: 0.85,
   },
   buttonText: {
     color: '#FFFFFF',

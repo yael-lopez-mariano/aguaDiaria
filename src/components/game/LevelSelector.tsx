@@ -36,24 +36,28 @@ export default function LevelSelector({ levelStars, selectedLevel, disabled, onS
             ]}
           >
             <LinearGradient colors={level.background} style={styles.cardGradient}>
-              <View style={styles.cardTop}>
-                <Text style={styles.levelNumber}>Nivel {level.id}</Text>
-                {completed && <Text style={styles.completedBadge}>✓</Text>}
+              {/* Bloqueado: se oculta el contenido para que el aviso del candado se lea sin encimarse. */}
+              <View style={!unlocked && styles.lockedContent}>
+                <View style={styles.cardTop}>
+                  <Text style={styles.levelNumber}>Nivel {level.id}</Text>
+                  {completed && <Text style={styles.completedBadge}>✓</Text>}
+                </View>
+                <Text style={styles.levelEmoji}>{level.emoji}</Text>
+                <Text style={styles.levelName} numberOfLines={1}>
+                  {level.name}
+                </Text>
+                <View style={styles.progressTrack}>
+                  <View style={[styles.progressFill, { width: `${(stars / STARS_PER_LEVEL) * 100}%` }]} />
+                </View>
+                <Text style={styles.progressText}>
+                  ⭐ {stars}/{STARS_PER_LEVEL}
+                </Text>
               </View>
-              <Text style={styles.levelEmoji}>{level.emoji}</Text>
-              <Text style={styles.levelName} numberOfLines={1}>
-                {level.name}
-              </Text>
-              <View style={styles.progressTrack}>
-                <View style={[styles.progressFill, { width: `${(stars / STARS_PER_LEVEL) * 100}%` }]} />
-              </View>
-              <Text style={styles.progressText}>
-                ⭐ {stars}/{STARS_PER_LEVEL}
-              </Text>
 
               {!unlocked && (
                 <View style={styles.lockOverlay}>
                   <Text style={styles.lockEmoji}>🔒</Text>
+                  <Text style={styles.lockLevel}>Nivel {level.id}</Text>
                   <Text style={styles.lockText}>Completa el nivel {level.id - 1}</Text>
                 </View>
               )}
@@ -88,6 +92,9 @@ const styles = StyleSheet.create({
   cardGradient: {
     padding: 10,
     minHeight: 132,
+  },
+  lockedContent: {
+    opacity: 0,
   },
   cardTop: {
     flexDirection: 'row',
@@ -146,13 +153,21 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(15, 23, 42, 0.62)',
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: 8,
   },
   lockEmoji: {
     fontSize: 26,
+  },
+  lockLevel: {
+    marginTop: 4,
+    fontSize: 12,
+    fontWeight: '900',
+    color: '#FFFFFF',
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   lockText: {
     marginTop: 4,

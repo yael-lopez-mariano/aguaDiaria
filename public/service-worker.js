@@ -33,8 +33,13 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(event.request)
       .then((response) => {
-        const responseCopy = response.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseCopy));
+        // Solo guardamos respuestas correctas de la propia app: así un error
+        // 404/500 nunca reemplaza en caché a la última versión buena.
+        const sameOrigin = new URL(event.request.url).origin === self.location.origin;
+        if (response.ok && sameOrigin) {
+          const responseCopy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, responseCopy));
+        }
         return response;
       })
       .catch(() => caches.match(event.request)),

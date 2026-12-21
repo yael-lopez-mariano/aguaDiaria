@@ -4,12 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import DateChipSelector from '../components/DateChipSelector';
 import HistoryEntryCard from '../components/HistoryEntryCard';
+import InfoButton from '../components/InfoButton';
 import { colors } from '../constants/colors';
 import { INFO } from '../constants/info';
+import { useTodayKey } from '../hooks/useTodayKey';
 import { deleteWaterEntry, filterEntriesByDate, getAllEntries } from '../storage/waterStorage';
 import { WaterEntry } from '../types/water';
-import { getTodayKey } from '../utils/date';
-import InfoButton from '../components/InfoButton';
+import { formatLongDate } from '../utils/date';
+import { formatAmount } from '../utils/format';
 import { calculateDailySummary } from '../utils/waterSummary';
 
 /**
@@ -19,8 +21,9 @@ import { calculateDailySummary } from '../utils/waterSummary';
  * porque se derivan de la misma lista de registros que se guarda aquí.
  */
 export default function HistoryScreen() {
+  const todayKey = useTodayKey();
   const [allEntries, setAllEntries] = useState<WaterEntry[]>([]);
-  const [selectedDateKey, setSelectedDateKey] = useState(getTodayKey());
+  const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
   const [isLoading, setIsLoading] = useState(true);
 
   const loadEntries = useCallback(async () => {
@@ -36,17 +39,23 @@ export default function HistoryScreen() {
   // Lista de fechas para el selector: "Hoy" siempre aparece, más cualquier
   // otro día que tenga registros guardados, de la más reciente a la más vieja.
   const availableDateKeys = useMemo(() => {
-    const keys = new Set<string>([getTodayKey()]);
+    const keys = new Set<string>([todayKey]);
     allEntries.forEach((entry) => keys.add(entry.date));
     return Array.from(keys).sort((a, b) => (a < b ? 1 : -1));
-  }, [allEntries]);
+  }, [allEntries, todayKey]);
+
+  // Si borraste el último registro de un día anterior, ese día desaparece del
+  // selector: volvemos a "Hoy" en lugar de dejar elegido un día que ya no está.
+  useEffect(() => {
+    if (!availableDateKeys.includes(selectedDateKey)) setSelectedDateKey(todayKey);
+  }, [availableDateKeys, selectedDateKey, todayKey]);
 
   const selectedEntries = useMemo(
     () => filterEntriesByDate(allEntries, selectedDateKey),
     [allEntries, selectedDateKey],
   );
   const selectedSummary = calculateDailySummary(selectedEntries);
-  const isSelectedToday = selectedDateKey === getTodayKey();
+  const isSelectedToday = selectedDateKey === todayKey;
 
   const handleDeleteEntry = useCallback(async (entryId: string) => {
     const updatedEntries = await deleteWaterEntry(entryId);
@@ -82,11 +91,14 @@ export default function HistoryScreen() {
           <>
             <View style={styles.summaryCard}>
               <Text style={styles.summaryDate}>
-                {isSelectedToday ? 'Hoy' : selectedDateKey}
+                {isSelectedToday ? 'Hoy' : formatLongDate(selectedDateKey)}
               </Text>
+              {isSelectedToday && <Text style={styles.summarySubDate}>{formatLongDate(selectedDateKey)}</Text>}
               <View style={styles.summaryRow}>
-                <Text style={styles.summaryValue}>💧 {selectedSummary.totalMl} ml</Text>
-                <Text style={styles.summaryValue}>🔁 {selectedSummary.count} registros</Text>
+                <Text style={styles.summaryValue}>💧 {formatAmount(selectedSummary.totalMl)}</Text>
+                <Text style={styles.summaryValue}>
+                  🔁 {selectedSummary.count} {selectedSummary.count === 1 ? 'registro' : 'registros'}
+                </Text>
               </View>
             </View>
 
@@ -114,6 +126,7 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: 24,
     paddingTop: 12,
+    paddingBottom: 8,
   },
   titleRow: {
     flexDirection: 'row',
@@ -149,6 +162,12 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '800',
     color: colors.textPrimary,
+    textTransform: 'capitalize',
+  },
+  summarySubDate: {
+    marginTop: 2,
+    fontSize: 13,
+    color: colors.textSecondary,
   },
   summaryRow: {
     flexDirection: 'row',

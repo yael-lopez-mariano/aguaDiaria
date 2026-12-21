@@ -57,6 +57,8 @@ export default function QuickAddButton({ option, onPress }: QuickAddButtonProps)
         onPressOut={() => animateTo(1)}
         onPress={handlePress}
         android_ripple={{ color: 'rgba(255, 255, 255, 0.3)', borderless: false }}
+        accessibilityRole="button"
+        accessibilityLabel={`Registrar ${option.label} de agua`}
       >
         <LinearGradient
           colors={gradients.button}

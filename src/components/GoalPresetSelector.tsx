@@ -1,30 +1,22 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../constants/colors';
+import { GOAL_PRESETS_ML, GOAL_STEP_ML, MAX_GOAL_ML, MIN_GOAL_ML } from '../constants/water';
+import { formatLiters } from '../utils/format';
 
 interface GoalPresetSelectorProps {
   goalMl: number;
   onChangeGoal: (newGoalMl: number) => void;
 }
 
-const PRESETS_ML = [1500, 2000, 2500];
-const STEP_ML = 250;
-const MIN_GOAL_ML = 500;
-const MAX_GOAL_ML = 5000;
-
-function formatLiters(ml: number): string {
-  const liters = ml / 1000;
-  return `${liters % 1 === 0 ? liters.toFixed(1) : liters.toFixed(2)} L`;
-}
-
 /**
  * Selector de meta diaria: ofrece tres metas comunes (1.5 L, 2 L, 2.5 L)
- * para elegir con un toque, y un ajuste fino con +/- de 250 ml para
+ * para elegir con un toque, y un ajuste fino con −/+ de 250 ml para
  * quien prefiera una meta personalizada (se marca como "Personalizada"
  * cuando el valor no coincide con ninguno de los preestablecidos).
  */
 export default function GoalPresetSelector({ goalMl, onChangeGoal }: GoalPresetSelectorProps) {
-  const isCustom = !PRESETS_ML.includes(goalMl);
+  const isCustom = !GOAL_PRESETS_ML.includes(goalMl);
   const canDecrease = goalMl > MIN_GOAL_ML;
   const canIncrease = goalMl < MAX_GOAL_ML;
 
@@ -34,13 +26,16 @@ export default function GoalPresetSelector({ goalMl, onChangeGoal }: GoalPresetS
       <Text style={styles.subtitle}>Elige una meta rápida o ajústala a tu gusto.</Text>
 
       <View style={styles.presetRow}>
-        {PRESETS_ML.map((preset) => {
+        {GOAL_PRESETS_ML.map((preset) => {
           const isSelected = goalMl === preset;
           return (
             <Pressable
               key={preset}
-              style={[styles.presetChip, isSelected && styles.presetChipSelected]}
+              style={({ pressed }) => [styles.presetChip, isSelected && styles.presetChipSelected, pressed && styles.pressed]}
               onPress={() => onChangeGoal(preset)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={`Meta de ${formatLiters(preset)}`}
             >
               <Text style={[styles.presetText, isSelected && styles.presetTextSelected]}>
                 {formatLiters(preset)}
@@ -52,9 +47,11 @@ export default function GoalPresetSelector({ goalMl, onChangeGoal }: GoalPresetS
 
       <View style={styles.customRow}>
         <Pressable
-          style={[styles.stepButton, !canDecrease && styles.stepButtonDisabled]}
-          onPress={() => onChangeGoal(Math.max(goalMl - STEP_ML, MIN_GOAL_ML))}
+          style={({ pressed }) => [styles.stepButton, !canDecrease && styles.stepButtonDisabled, pressed && styles.pressed]}
+          onPress={() => onChangeGoal(Math.max(goalMl - GOAL_STEP_ML, MIN_GOAL_ML))}
           disabled={!canDecrease}
+          accessibilityRole="button"
+          accessibilityLabel="Bajar la meta 250 ml"
         >
           <Text style={styles.stepButtonText}>−</Text>
         </Pressable>
@@ -65,9 +62,11 @@ export default function GoalPresetSelector({ goalMl, onChangeGoal }: GoalPresetS
         </View>
 
         <Pressable
-          style={[styles.stepButton, !canIncrease && styles.stepButtonDisabled]}
-          onPress={() => onChangeGoal(Math.min(goalMl + STEP_ML, MAX_GOAL_ML))}
+          style={({ pressed }) => [styles.stepButton, !canIncrease && styles.stepButtonDisabled, pressed && styles.pressed]}
+          onPress={() => onChangeGoal(Math.min(goalMl + GOAL_STEP_ML, MAX_GOAL_ML))}
           disabled={!canIncrease}
+          accessibilityRole="button"
+          accessibilityLabel="Subir la meta 250 ml"
         >
           <Text style={styles.stepButtonText}>+</Text>
         </Pressable>
@@ -116,7 +115,10 @@ const styles = StyleSheet.create({
   },
   presetChipSelected: {
     backgroundColor: colors.teal,
-    borderColor: colors.teal,
+    borderColor: colors.tealDark,
+  },
+  pressed: {
+    opacity: 0.8,
   },
   presetText: {
     fontSize: 15,
@@ -160,9 +162,14 @@ const styles = StyleSheet.create({
     color: colors.textPrimary,
   },
   customBadge: {
-    marginTop: 2,
+    marginTop: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    overflow: 'hidden',
+    backgroundColor: colors.tealSoft,
     fontSize: 11,
-    fontWeight: '700',
-    color: colors.accent,
+    fontWeight: '800',
+    color: colors.tealDark,
   },
 });
