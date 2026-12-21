@@ -30,7 +30,6 @@ export const BOTTLE_COLORS: BottleColor[] = [
   { name: 'Verde', water: '#22C55E', dark: '#14532D', glow: '#86EFAC' },
   { name: 'Amarillo', water: '#FACC15', dark: '#854D0E', glow: '#FEF08A' },
   { name: 'Morado', water: '#A855F7', dark: '#581C87', glow: '#D8B4FE' },
-  { name: 'Naranja', water: '#FB923C', dark: '#9A3412', glow: '#FED7AA' },
 ];
 
 export interface BottleLevel {
