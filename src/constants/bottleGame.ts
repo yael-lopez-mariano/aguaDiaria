@@ -7,10 +7,17 @@
  * casilla tiene una botella (o queda vacía un instante mientras caen las nuevas).
  *
  * Reglas:
- * - Intercambia dos botellas vecinas; solo vale si forma una línea de 3+.
- * - Cada botella eliminada da puntos; las cascadas multiplican los puntos.
- * - Una línea de 4 o más deja en su lugar una botella BRILLANTE del mismo
- *   color. Cuando una brillante se combina, explota y limpia su fila y su columna.
+ * - Intercambia dos piezas vecinas; solo vale si forma una línea de 3+
+ *   (o si usas un dulce especial, ver abajo).
+ * - Cada pieza eliminada da puntos; las cascadas multiplican los puntos.
+ * - Las combinaciones grandes dejan un DULCE ESPECIAL en su lugar:
+ *   · 4 en línea → Paleta del mismo color: al combinarse limpia toda su
+ *     fila (si se formó en horizontal) o su columna (si fue en vertical).
+ *   · Forma de L o T → Bombón del mismo color: explota y limpia un 3×3.
+ *   · 5 en línea → Gomita arcoíris (sin color): intercámbiala con cualquier
+ *     pieza para borrar todas las de ese color.
+ * - Intercambiar dos dulces especiales entre sí los activa a los dos.
+ * - Los dulces alcanzados por otra explosión también se activan (cadena).
  * - Si no quedan movimientos posibles, el tablero se revuelve solo.
  */
 
@@ -20,7 +27,7 @@ export interface BottleColor {
   water: string;
   /** Borde y tapa (tono oscuro). */
   dark: string;
-  /** Agua de la versión brillante. */
+  /** Tono claro (reflejos y dulces). */
   glow: string;
 }
 
@@ -31,6 +38,19 @@ export const BOTTLE_COLORS: BottleColor[] = [
   { name: 'Amarillo', water: '#FACC15', dark: '#854D0E', glow: '#FEF08A' },
   { name: 'Morado', water: '#A855F7', dark: '#581C87', glow: '#D8B4FE' },
 ];
+
+/** Dulces especiales que se forman con combinaciones grandes. */
+export type SpecialKind = 'lollipopRow' | 'lollipopCol' | 'bonbon' | 'rainbow';
+
+/** La gomita arcoíris no tiene color: nunca forma líneas por sí sola. */
+export const RAINBOW_COLOR = -1;
+
+export const SPECIAL_INFO: Record<SpecialKind, { name: string; effect: string }> = {
+  lollipopRow: { name: 'Paleta', effect: 'limpia su fila' },
+  lollipopCol: { name: 'Paleta', effect: 'limpia su columna' },
+  bonbon: { name: 'Bombón', effect: 'explota en 3×3' },
+  rainbow: { name: 'Gomita arcoíris', effect: 'borra un color completo' },
+};
 
 export interface BottleLevel {
   id: number;
@@ -47,19 +67,26 @@ export interface BottleLevel {
 }
 
 /**
- * Cada nivel da menos tiempo y pide más puntos; los dos últimos usan un
- * tablero de 8×8. Las metas se calibraron simulando cientos de partidas.
+ * Diez niveles cada vez más difíciles: los primeros cinco recortan el
+ * tiempo y los últimos cinco dan un poco más de tiempo pero piden muchos más
+ * puntos. Las metas se calibraron simulando cientos de partidas.
  */
 export const BOTTLE_LEVELS: BottleLevel[] = [
-  { id: 1, name: 'Manantial', seconds: 90, target: 1500, colors: 5, size: 7, gradient: ['#075985', '#0284C7', '#38BDF8'] },
-  { id: 2, name: 'Río', seconds: 80, target: 2200, colors: 5, size: 7, gradient: ['#134E4A', '#0F766E', '#14B8A6'] },
-  { id: 3, name: 'Cascada', seconds: 70, target: 2600, colors: 5, size: 7, gradient: ['#312E81', '#4338CA', '#6366F1'] },
-  { id: 4, name: 'Lago helado', seconds: 65, target: 3000, colors: 5, size: 8, gradient: ['#164E63', '#0E7490', '#06B6D4'] },
-  { id: 5, name: 'Océano', seconds: 55, target: 3300, colors: 5, size: 8, gradient: ['#1E1B4B', '#1E3A8A', '#2563EB'] },
+  { id: 1, name: 'Manantial', seconds: 90, target: 2000, colors: 5, size: 7, gradient: ['#075985', '#0284C7', '#38BDF8'] },
+  { id: 2, name: 'Río', seconds: 80, target: 2400, colors: 5, size: 7, gradient: ['#134E4A', '#0F766E', '#14B8A6'] },
+  { id: 3, name: 'Cascada', seconds: 70, target: 2500, colors: 5, size: 7, gradient: ['#312E81', '#4338CA', '#6366F1'] },
+  { id: 4, name: 'Lago helado', seconds: 65, target: 2900, colors: 5, size: 8, gradient: ['#164E63', '#0E7490', '#06B6D4'] },
+  { id: 5, name: 'Océano', seconds: 55, target: 3000, colors: 5, size: 8, gradient: ['#1E1B4B', '#1E3A8A', '#2563EB'] },
+  { id: 6, name: 'Arrecife', seconds: 90, target: 4600, colors: 5, size: 8, gradient: ['#831843', '#BE185D', '#F472B6'] },
+  { id: 7, name: 'Lluvia de verano', seconds: 95, target: 5100, colors: 5, size: 8, gradient: ['#14532D', '#15803D', '#4ADE80'] },
+  { id: 8, name: 'Glaciar', seconds: 90, target: 5300, colors: 5, size: 8, gradient: ['#0C4A6E', '#0369A1', '#7DD3FC'] },
+  { id: 9, name: 'Tormenta', seconds: 85, target: 5300, colors: 5, size: 8, gradient: ['#1F2937', '#374151', '#6B7280'] },
+  { id: 10, name: 'Abismo', seconds: 80, target: 5400, colors: 5, size: 8, gradient: ['#020617', '#1E1B4B', '#4C1D95'] },
 ];
 
 export const POINTS_PER_BOTTLE = 10;
-export const SHINY_BONUS = 50;
+/** Puntos extra por formar o activar un dulce especial. */
+export const SPECIAL_BONUS = 50;
 
 /** Estrellas: 1 al llegar a la meta, 2 con 1.5× la meta y 3 con 2× la meta. */
 export function getScoreStars(level: BottleLevel, score: number): number {
@@ -70,10 +97,11 @@ export function getScoreStars(level: BottleLevel, score: number): number {
 }
 
 export interface Bottle {
-  /** Identificador único: permite animar cada botella mientras se mueve. */
+  /** Identificador único: permite animar cada pieza mientras se mueve. */
   id: number;
+  /** Índice en BOTTLE_COLORS, o RAINBOW_COLOR para la gomita arcoíris. */
   color: number;
-  shiny: boolean;
+  special: SpecialKind | null;
 }
 
 export type Board = (Bottle | null)[][];
@@ -85,8 +113,8 @@ export interface Pos {
 
 let nextBottleId = 1;
 
-export function makeBottle(color: number, shiny = false): Bottle {
-  return { id: nextBottleId++, color, shiny };
+export function makeBottle(color: number, special: SpecialKind | null = null): Bottle {
+  return { id: nextBottleId++, color: special === 'rainbow' ? RAINBOW_COLOR : color, special };
 }
 
 function randomColor(colors: number, random: () => number) {
@@ -107,6 +135,11 @@ export function swapCells(board: Board, a: Pos, b: Pos): Board {
   next[a.row][a.col] = next[b.row][b.col];
   next[b.row][b.col] = temp;
   return next;
+}
+
+/** Color con el que una casilla forma líneas (la gomita arcoíris y los huecos no forman). */
+function matchColor(cell: Bottle | null): number | null {
+  return cell && cell.special !== 'rainbow' ? cell.color : null;
 }
 
 /** Tablero inicial sin líneas ya formadas y con al menos un movimiento posible. */
@@ -130,26 +163,34 @@ export function createBoard(size: number, colors: number, random: () => number =
   }
 }
 
+interface Run {
+  cells: Pos[];
+  horizontal: boolean;
+}
+
 export interface MatchGroup {
   color: number;
   cells: Pos[];
+  /** Líneas que forman el grupo (para saber qué dulce especial crear). */
+  runs: Run[];
 }
 
 /**
- * Busca todas las líneas de 3+ botellas del mismo color. Las líneas que
+ * Busca todas las líneas de 3+ piezas del mismo color. Las líneas que
  * comparten casillas (formas de L o T) se unen en un solo grupo.
  */
 export function findMatches(board: Board): MatchGroup[] {
   const size = board.length;
-  const runs: Pos[][] = [];
+  const runs: Run[] = [];
 
   for (let row = 0; row < size; row++) {
     let start = 0;
     for (let col = 1; col <= size; col++) {
-      const same = col < size && board[row][col] && board[row][col]?.color === board[row][start]?.color;
+      const color = matchColor(board[row][start]);
+      const same = col < size && color !== null && matchColor(board[row][col]) === color;
       if (!same) {
-        if (col - start >= 3 && board[row][start]) {
-          runs.push(Array.from({ length: col - start }, (_, i) => ({ row, col: start + i })));
+        if (col - start >= 3 && color !== null) {
+          runs.push({ horizontal: true, cells: Array.from({ length: col - start }, (_, i) => ({ row, col: start + i })) });
         }
         start = col;
       }
@@ -158,10 +199,11 @@ export function findMatches(board: Board): MatchGroup[] {
   for (let col = 0; col < size; col++) {
     let start = 0;
     for (let row = 1; row <= size; row++) {
-      const same = row < size && board[row][col] && board[row][col]?.color === board[start][col]?.color;
+      const color = matchColor(board[start][col]);
+      const same = row < size && color !== null && matchColor(board[row][col]) === color;
       if (!same) {
-        if (row - start >= 3 && board[start][col]) {
-          runs.push(Array.from({ length: row - start }, (_, i) => ({ row: start + i, col })));
+        if (row - start >= 3 && color !== null) {
+          runs.push({ horizontal: false, cells: Array.from({ length: row - start }, (_, i) => ({ row: start + i, col })) });
         }
         start = row;
       }
@@ -169,23 +211,54 @@ export function findMatches(board: Board): MatchGroup[] {
   }
 
   // Une líneas que se cruzan.
-  const groups: Pos[][] = [];
+  const groups: { cells: Pos[]; runs: Run[] }[] = [];
+  const same = (a: Pos, b: Pos) => a.row === b.row && a.col === b.col;
   for (const run of runs) {
-    const touching = groups.filter((group) => group.some((a) => run.some((b) => a.row === b.row && a.col === b.col)));
-    const merged = [...run];
+    const touching = groups.filter((group) => group.cells.some((a) => run.cells.some((b) => same(a, b))));
+    const merged = { cells: [...run.cells], runs: [run] };
     for (const group of touching) {
-      for (const cell of group) {
-        if (!merged.some((c) => c.row === cell.row && c.col === cell.col)) merged.push(cell);
+      for (const cell of group.cells) {
+        if (!merged.cells.some((c) => same(c, cell))) merged.cells.push(cell);
       }
+      merged.runs.push(...group.runs);
       groups.splice(groups.indexOf(group), 1);
     }
     groups.push(merged);
   }
 
-  return groups.map((cells) => ({ color: board[cells[0].row][cells[0].col]!.color, cells }));
+  return groups.map((group) => ({
+    color: board[group.cells[0].row][group.cells[0].col]!.color,
+    cells: group.cells,
+    runs: group.runs,
+  }));
 }
 
-/** Busca un intercambio que forme una línea (para pistas y para saber si hay que revolver). */
+/** Qué dulce deja un grupo: 5 en línea → arcoíris, L/T → bombón, 4 en línea → paleta. */
+function specialForGroup(group: MatchGroup): SpecialKind | null {
+  const longest = Math.max(...group.runs.map((run) => run.cells.length));
+  if (longest >= 5) return 'rainbow';
+  const hasHorizontal = group.runs.some((run) => run.horizontal);
+  const hasVertical = group.runs.some((run) => !run.horizontal);
+  if (hasHorizontal && hasVertical) return 'bonbon';
+  if (longest === 4) return group.runs[0].horizontal ? 'lollipopRow' : 'lollipopCol';
+  return null;
+}
+
+/** Un intercambio activa dulces sin necesidad de línea si usa la gomita o junta dos especiales. */
+function isSpecialSwap(board: Board, a: Pos, b: Pos): boolean {
+  const pa = board[a.row][a.col];
+  const pb = board[b.row][b.col];
+  if (!pa || !pb) return false;
+  return pa.special === 'rainbow' || pb.special === 'rainbow' || (pa.special !== null && pb.special !== null);
+}
+
+/** ¿Este intercambio es una jugada válida? */
+export function isValidSwap(board: Board, a: Pos, b: Pos): boolean {
+  const swapped = swapCells(board, a, b);
+  return isSpecialSwap(swapped, a, b) || findMatches(swapped).length > 0;
+}
+
+/** Busca un intercambio válido (para pistas y para saber si hay que revolver). */
 export function findPossibleMove(board: Board): [Pos, Pos] | null {
   const size = board.length;
   for (let row = 0; row < size; row++) {
@@ -193,14 +266,14 @@ export function findPossibleMove(board: Board): [Pos, Pos] | null {
       const a = { row, col };
       for (const b of [{ row, col: col + 1 }, { row: row + 1, col }]) {
         if (b.row >= size || b.col >= size) continue;
-        if (findMatches(swapCells(board, a, b)).length > 0) return [a, b];
+        if (isValidSwap(board, a, b)) return [a, b];
       }
     }
   }
   return null;
 }
 
-/** Revuelve las botellas existentes hasta que no haya líneas hechas y sí haya movimientos. */
+/** Revuelve las piezas existentes hasta que no haya líneas hechas y sí haya movimientos. */
 export function shuffleBoard(board: Board, random: () => number = Math.random): Board {
   const size = board.length;
   const bottles = board.flat().filter((cell): cell is Bottle => cell !== null);
@@ -214,67 +287,87 @@ export function shuffleBoard(board: Board, random: () => number = Math.random): 
   }
   // Muy improbable: si no se logró, se crea un tablero nuevo con los mismos colores.
   const colors = Math.max(...bottles.map((bottle) => bottle.color)) + 1;
-  return createBoard(size, colors, random);
+  return createBoard(size, Math.max(colors, 3), random);
+}
+
+export interface ActivatedSpecial {
+  pos: Pos;
+  kind: SpecialKind;
 }
 
 export interface ClearStep {
   /** Casillas que desaparecen en este paso. */
   cleared: Pos[];
-  /** Botellas brillantes que explotaron (limpian su fila y su columna). */
-  exploded: Pos[];
-  /** Botellas brillantes nuevas que se forman (no desaparecen). */
+  /** Dulces especiales que se activaron. */
+  activated: ActivatedSpecial[];
+  /** Dulces nuevos que se forman (no desaparecen). */
   created: { pos: Pos; bottle: Bottle }[];
   points: number;
-  /** Tablero después de quitar y crear botellas, antes de que caigan. */
+  /** Tablero después de quitar y crear piezas, antes de que caigan. */
   board: Board;
 }
 
-/**
- * Resuelve las líneas actuales del tablero.
- * `preferred` son las casillas que movió el jugador: si una línea de 4+ las
- * incluye, la botella brillante aparece ahí (como en los clásicos de combinar 3).
- */
-export function resolveMatches(board: Board, chain: number, preferred: Pos[] = []): ClearStep | null {
-  const groups = findMatches(board);
-  if (groups.length === 0) return null;
+/** Color más común del tablero (lo que borra una gomita alcanzada por una explosión). */
+function mostCommonColor(board: Board): number {
+  const counts = new Map<number, number>();
+  for (const cell of board.flat()) {
+    const color = matchColor(cell);
+    if (color !== null) counts.set(color, (counts.get(color) ?? 0) + 1);
+  }
+  let best = 0;
+  let bestCount = -1;
+  counts.forEach((count, color) => {
+    if (count > bestCount) {
+      best = color;
+      bestCount = count;
+    }
+  });
+  return best;
+}
 
+/**
+ * Quita las casillas indicadas y activa en cadena los dulces que haya entre
+ * ellas. `rainbowTargets` dice qué color borra cada gomita (si no se indica,
+ * borra el color más común).
+ */
+function clearWithSpecials(
+  board: Board,
+  initial: Pos[],
+  created: { pos: Pos; bottle: Bottle }[],
+  chain: number,
+  rainbowTargets: Map<number, number> = new Map(),
+): ClearStep {
   const size = board.length;
   const key = (p: Pos) => p.row * size + p.col;
+  const createdKeys = new Set(created.map(({ pos }) => key(pos)));
   const toClear = new Map<number, Pos>();
-  const created: { pos: Pos; bottle: Bottle }[] = [];
-  const createdKeys = new Set<number>();
+  const queue: Pos[] = [];
 
-  for (const group of groups) {
-    if (group.cells.length >= 4) {
-      const candidates = group.cells.filter((cell) => !board[cell.row][cell.col]?.shiny);
-      const spot =
-        candidates.find((cell) => preferred.some((p) => p.row === cell.row && p.col === cell.col)) ??
-        candidates[Math.floor(candidates.length / 2)];
-      if (spot) {
-        created.push({ pos: spot, bottle: makeBottle(group.color, true) });
-        createdKeys.add(key(spot));
-      }
-    }
-    for (const cell of group.cells) {
-      if (!createdKeys.has(key(cell))) toClear.set(key(cell), cell);
-    }
-  }
+  const add = (cell: Pos) => {
+    if (cell.row < 0 || cell.col < 0 || cell.row >= size || cell.col >= size) return;
+    const k = key(cell);
+    if (createdKeys.has(k) || toClear.has(k) || !board[cell.row][cell.col]) return;
+    toClear.set(k, cell);
+    if (board[cell.row][cell.col]?.special) queue.push(cell);
+  };
+  initial.forEach(add);
 
-  // Las brillantes que se limpian explotan en cruz; pueden encadenar a otras brillantes.
-  const exploded: Pos[] = [];
-  const queue = [...toClear.values()].filter((cell) => board[cell.row][cell.col]?.shiny);
-  const seenExplosions = new Set<number>();
+  const activated: ActivatedSpecial[] = [];
   while (queue.length > 0) {
     const center = queue.shift()!;
-    if (seenExplosions.has(key(center))) continue;
-    seenExplosions.add(key(center));
-    exploded.push(center);
-    for (let i = 0; i < size; i++) {
-      for (const cell of [{ row: center.row, col: i }, { row: i, col: center.col }]) {
-        if (createdKeys.has(key(cell)) || !board[cell.row][cell.col]) continue;
-        if (!toClear.has(key(cell))) {
-          toClear.set(key(cell), cell);
-          if (board[cell.row][cell.col]?.shiny) queue.push(cell);
+    const kind = board[center.row][center.col]!.special!;
+    activated.push({ pos: center, kind });
+    if (kind === 'lollipopRow') {
+      for (let col = 0; col < size; col++) add({ row: center.row, col });
+    } else if (kind === 'lollipopCol') {
+      for (let row = 0; row < size; row++) add({ row, col: center.col });
+    } else if (kind === 'bonbon') {
+      for (let dr = -1; dr <= 1; dr++) for (let dc = -1; dc <= 1; dc++) add({ row: center.row + dr, col: center.col + dc });
+    } else {
+      const target = rainbowTargets.get(key(center)) ?? mostCommonColor(board);
+      for (let row = 0; row < size; row++) {
+        for (let col = 0; col < size; col++) {
+          if (matchColor(board[row][col]) === target) add({ row, col });
         }
       }
     }
@@ -286,18 +379,71 @@ export function resolveMatches(board: Board, chain: number, preferred: Pos[] = [
 
   const multiplier = Math.min(chain, 5);
   const points =
-    (toClear.size * POINTS_PER_BOTTLE + created.length * SHINY_BONUS + exploded.length * SHINY_BONUS) * multiplier;
+    (toClear.size * POINTS_PER_BOTTLE + (created.length + activated.length) * SPECIAL_BONUS) * multiplier;
 
-  return { cleared: [...toClear.values()], exploded, created, points, board: next };
+  return { cleared: [...toClear.values()], activated, created, points, board: next };
+}
+
+/**
+ * Si el intercambio usó la gomita arcoíris o juntó dos dulces, los activa.
+ * `board` es el tablero YA intercambiado. Devuelve null si fue un intercambio normal.
+ */
+export function resolveSpecialSwap(board: Board, a: Pos, b: Pos): ClearStep | null {
+  if (!isSpecialSwap(board, a, b)) return null;
+  const size = board.length;
+  const pa = board[a.row][a.col]!;
+  const pb = board[b.row][b.col]!;
+  const targets = new Map<number, number>();
+
+  if (pa.special === 'rainbow' && pb.special === 'rainbow') {
+    // Dos gomitas juntas: ¡se limpia todo el tablero!
+    const all: Pos[] = [];
+    for (let row = 0; row < size; row++) for (let col = 0; col < size; col++) all.push({ row, col });
+    return clearWithSpecials(board, all, [], 1);
+  }
+  if (pa.special === 'rainbow') targets.set(a.row * size + a.col, pb.color);
+  if (pb.special === 'rainbow') targets.set(b.row * size + b.col, pa.color);
+  return clearWithSpecials(board, [a, b], [], 1, targets);
+}
+
+/**
+ * Resuelve las líneas actuales del tablero.
+ * `preferred` son las casillas que movió el jugador: si una combinación
+ * grande las incluye, el dulce aparece ahí (si no, en medio de la línea).
+ */
+export function resolveMatches(board: Board, chain: number, preferred: Pos[] = []): ClearStep | null {
+  const groups = findMatches(board);
+  if (groups.length === 0) return null;
+
+  const created: { pos: Pos; bottle: Bottle }[] = [];
+  const initial: Pos[] = [];
+
+  for (const group of groups) {
+    const special = specialForGroup(group);
+    let spot: Pos | undefined;
+    if (special) {
+      // El dulce nuevo no puede ocupar el lugar de otro dulce (ese se activa).
+      const candidates = group.cells.filter((cell) => !board[cell.row][cell.col]?.special);
+      spot =
+        candidates.find((cell) => preferred.some((p) => p.row === cell.row && p.col === cell.col)) ??
+        candidates[Math.floor(candidates.length / 2)];
+      if (spot) created.push({ pos: spot, bottle: makeBottle(group.color, special) });
+    }
+    for (const cell of group.cells) {
+      if (!spot || cell.row !== spot.row || cell.col !== spot.col) initial.push(cell);
+    }
+  }
+
+  return clearWithSpecials(board, initial, created, chain);
 }
 
 export interface FallResult {
   board: Board;
-  /** Para cada botella nueva, cuántas filas "arriba" del tablero empieza (para animar la caída). */
+  /** Para cada pieza nueva, cuántas filas "arriba" del tablero empieza (para animar la caída). */
   spawnOffsets: Record<number, number>;
 }
 
-/** Hace caer las botellas a los huecos y rellena desde arriba con botellas nuevas. */
+/** Hace caer las piezas a los huecos y rellena desde arriba con botellas nuevas. */
 export function applyGravity(board: Board, colors: number, random: () => number = Math.random): FallResult {
   const size = board.length;
   const next: Board = Array.from({ length: size }, () => Array<Bottle | null>(size).fill(null));

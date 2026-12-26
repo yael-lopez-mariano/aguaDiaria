@@ -245,11 +245,11 @@ export default function GameScreen() {
         <Pressable onPress={() => openGame('bottles')} style={({ pressed }) => [styles.gameCardWrap, pressed && styles.pressed]}>
           <LinearGradient colors={['#1E1B4B', '#4338CA', '#38BDF8']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.gameCard}>
             <View style={styles.gameBottles}>
-              <WaterBottle color={0} shiny size={56} row={0} col={0} spawnOffset={0} clearing={false} selected={false} hinted={false} />
+              <WaterBottle color={1} special="lollipopRow" size={56} row={0} col={0} spawnOffset={0} clearing={false} selected={false} hinted={false} />
             </View>
             <View style={styles.gameCopy}>
               <Text style={styles.gameTitle}>Botellas brillantes</Text>
-              <Text style={styles.gameSubtitle}>Junta 3 del mismo color antes de que se acabe el tiempo.</Text>
+              <Text style={styles.gameSubtitle}>Junta 3 del mismo color y crea dulces especiales contra reloj.</Text>
               <View style={styles.gameStats}>
                 <Text style={styles.gameStat}>✅ {bottleLevelsPassed}/{BOTTLE_LEVELS.length}</Text>
                 <Text style={styles.gameStat}>⭐ {bottleStars}/{BOTTLE_LEVELS.length * 3}</Text>

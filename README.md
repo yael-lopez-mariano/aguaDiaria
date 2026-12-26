@@ -54,7 +54,7 @@ La app se organiza en **cinco pestañas** accesibles desde la barra inferior:
 
 - **Llena el termo**: mueve el termo para atrapar gotas y esquivar bombas; 6 niveles y skins que se desbloquean con estrellas.
 - **El pueblo sin agua**: gira tuberías hasta que el agua llegue a todas las casas; 5 niveles y avatares de recompensa.
-- **Botellas brillantes**: junta 3 o más botellitas del mismo color antes de que se acabe el tiempo. Con 4 o más se forma una botella brillante que explota en cruz. Son 5 niveles, cada uno con menos tiempo y más puntos por conseguir.
+- **Botellas brillantes**: junta 3 o más botellitas del mismo color antes de que se acabe el tiempo. Las combinaciones grandes se convierten en dulces especiales: 🍭 paleta (4 en línea, limpia una fila o columna), 🍬 bombón (L o T, explota en 3×3) y 🌈 gomita arcoíris (5 en línea, borra un color completo). Son 10 niveles, cada uno más difícil que el anterior.
 
 Los efectos de sonido son originales: se generan con [`scripts/generate-sounds.js`](scripts/generate-sounds.js).
 

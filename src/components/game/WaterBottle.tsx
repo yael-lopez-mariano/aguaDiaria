@@ -2,11 +2,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import React, { memo, useEffect, useRef } from 'react';
 import { Animated, Easing, StyleSheet, Text, View } from 'react-native';
 
-import { BOTTLE_COLORS } from '../../constants/bottleGame';
+import { BOTTLE_COLORS, BottleColor, SpecialKind } from '../../constants/bottleGame';
 
 interface WaterBottleProps {
   color: number;
-  shiny: boolean;
+  /** Dulce especial (paleta, bombón o gomita arcoíris); null = botella normal. */
+  special: SpecialKind | null;
   /** Lado de la casilla en puntos. */
   size: number;
   row: number;
@@ -18,19 +19,23 @@ interface WaterBottleProps {
   hinted: boolean;
 }
 
+const RAINBOW = ['#F43F5E', '#FB923C', '#FACC15', '#22C55E', '#2F9BFF', '#A855F7'] as const;
+
 /**
- * Una botellita de agua del tablero de "Botellas brillantes".
+ * Una pieza del tablero de "Botellas brillantes": una botellita de agua o,
+ * si se formó con una combinación grande, un dulce especial.
  *
- * Se dibuja solo con Views (tapa, cuello, cuerpo con agua y reflejo).
- * Cada botella anima su propio movimiento: al cambiar de fila o columna se
- * desliza a su nueva casilla, al aparecer cae desde arriba y al combinarse
- * se encoge y desaparece. La versión brillante late y suelta destellos.
+ * Todo se dibuja solo con Views. Cada pieza anima su propio movimiento: al
+ * cambiar de fila o columna se desliza a su nueva casilla, al aparecer cae
+ * desde arriba y al combinarse se encoge y desaparece. Los dulces laten y
+ * la gomita arcoíris además gira.
  */
-function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, selected, hinted }: WaterBottleProps) {
+function WaterBottle({ color, special, size, row, col, spawnOffset, clearing, selected, hinted }: WaterBottleProps) {
   const palette = BOTTLE_COLORS[color] ?? BOTTLE_COLORS[0];
   const position = useRef(new Animated.ValueXY({ x: col * size, y: (row - spawnOffset) * size })).current;
   const scale = useRef(new Animated.Value(spawnOffset > 0 ? 1 : 0.2)).current;
   const pulse = useRef(new Animated.Value(0)).current;
+  const spin = useRef(new Animated.Value(0)).current;
   const wiggle = useRef(new Animated.Value(0)).current;
 
   // Deslizarse a la casilla (intercambios y caídas).
@@ -55,18 +60,23 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
     }).start();
   }, [clearing, selected, scale]);
 
-  // Latido de las brillantes.
+  // Latido de los dulces y giro de la gomita arcoíris.
   useEffect(() => {
-    if (!shiny) return;
-    const loop = Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulse, { toValue: 1, duration: 650, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(pulse, { toValue: 0, duration: 650, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-      ]),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [shiny, pulse]);
+    if (!special) return;
+    const loops = [
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(pulse, { toValue: 1, duration: 650, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+          Animated.timing(pulse, { toValue: 0, duration: 650, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        ]),
+      ),
+    ];
+    if (special === 'rainbow') {
+      loops.push(Animated.loop(Animated.timing(spin, { toValue: 1, duration: 3600, easing: Easing.linear, useNativeDriver: true })));
+    }
+    loops.forEach((loop) => loop.start());
+    return () => loops.forEach((loop) => loop.stop());
+  }, [special, pulse, spin]);
 
   // Balanceo de pista.
   useEffect(() => {
@@ -87,14 +97,11 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
   }, [hinted, wiggle]);
 
   const rotate = wiggle.interpolate({ inputRange: [-1, 1], outputRange: ['-12deg', '12deg'] });
-  const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 0.85] });
+  const glowOpacity = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.3, 0.8] });
   const glowScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.85, 1.08] });
-  const sparkleOpacity = pulse.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0.2, 1, 0.2] });
-
+  const candyScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1.04] });
+  const spinRotate = spin.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
   const s = size;
-  const bodyWidth = s * 0.56;
-  const bodyHeight = s * 0.6;
-  const border = Math.max(1.5, s * 0.04);
 
   return (
     <Animated.View
@@ -106,7 +113,7 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
     >
       {selected && <View style={[styles.selection, { borderRadius: s * 0.24, borderWidth: Math.max(2, s * 0.05) }]} />}
 
-      {shiny && (
+      {special && (
         <Animated.View
           style={[
             styles.glow,
@@ -114,7 +121,7 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
               width: s * 0.92,
               height: s * 0.92,
               borderRadius: s * 0.46,
-              backgroundColor: palette.glow,
+              backgroundColor: special === 'rainbow' ? '#FFFFFF' : palette.glow,
               opacity: glowOpacity,
               transform: [{ scale: glowScale }],
             },
@@ -122,7 +129,35 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
         />
       )}
 
-      {/* Tapa */}
+      {special ? (
+        <Animated.View
+          style={[
+            styles.candyBox,
+            { width: s, height: s, transform: [{ scale: candyScale }, ...(special === 'rainbow' ? [{ rotate: spinRotate }] : [])] },
+          ]}
+        >
+          {special === 'rainbow' ? (
+            <RainbowGummy s={s} />
+          ) : special === 'bonbon' ? (
+            <Bonbon s={s} palette={palette} />
+          ) : (
+            <Lollipop s={s} palette={palette} vertical={special === 'lollipopCol'} />
+          )}
+        </Animated.View>
+      ) : (
+        <PlainBottle s={s} palette={palette} />
+      )}
+    </Animated.View>
+  );
+}
+
+/** Botellita de agua normal: tapa, cuello, cuerpo con agua y reflejo. */
+function PlainBottle({ s, palette }: { s: number; palette: BottleColor }) {
+  const bodyWidth = s * 0.56;
+  const bodyHeight = s * 0.6;
+  const border = Math.max(1.5, s * 0.04);
+  return (
+    <>
       <View
         style={{
           position: 'absolute',
@@ -130,12 +165,9 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
           width: s * 0.28,
           height: s * 0.1,
           borderRadius: s * 0.03,
-          backgroundColor: shiny ? '#FFFFFF' : palette.dark,
-          borderWidth: shiny ? border * 0.7 : 0,
-          borderColor: palette.dark,
+          backgroundColor: palette.dark,
         }}
       />
-      {/* Cuello */}
       <View
         style={{
           position: 'absolute',
@@ -148,7 +180,6 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
           borderColor: palette.dark,
         }}
       />
-      {/* Cuerpo */}
       <View
         style={{
           position: 'absolute',
@@ -157,20 +188,18 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
           height: bodyHeight,
           borderRadius: s * 0.15,
           borderWidth: border,
-          borderColor: shiny ? '#FFFFFF' : palette.dark,
+          borderColor: palette.dark,
           backgroundColor: 'rgba(255,255,255,0.8)',
           overflow: 'hidden',
         }}
       >
         <LinearGradient
-          colors={shiny ? ['#FFFFFF', palette.glow, palette.water] : [palette.glow, palette.water, palette.water]}
+          colors={[palette.glow, palette.water, palette.water]}
           start={{ x: 0, y: 0 }}
           end={{ x: 0, y: 1 }}
           style={[styles.water, { height: '74%' }]}
         />
-        {/* Superficie del agua */}
         <View style={[styles.surface, { bottom: '70%', height: Math.max(2, s * 0.05), backgroundColor: palette.glow }]} />
-        {/* Reflejo */}
         <View
           style={{
             position: 'absolute',
@@ -182,20 +211,161 @@ function WaterBottle({ color, shiny, size, row, col, spawnOffset, clearing, sele
             backgroundColor: 'rgba(255,255,255,0.65)',
           }}
         />
-        {shiny && <Text style={[styles.star, { fontSize: s * 0.22, top: bodyHeight * 0.34 }]}>★</Text>}
       </View>
+    </>
+  );
+}
 
-      {shiny && (
-        <>
-          <Animated.Text style={[styles.sparkle, { fontSize: s * 0.2, top: s * 0.02, right: s * 0.06, opacity: sparkleOpacity }]}>
-            ✦
-          </Animated.Text>
-          <Animated.Text style={[styles.sparkle, { fontSize: s * 0.15, bottom: s * 0.1, left: s * 0.06, opacity: sparkleOpacity }]}>
-            ✦
-          </Animated.Text>
-        </>
-      )}
-    </Animated.View>
+/** Paleta: dulce redondo con aros y palito; la flecha indica si limpia fila (↔) o columna (↕). */
+function Lollipop({ s, palette, vertical }: { s: number; palette: BottleColor; vertical: boolean }) {
+  const head = s * 0.62;
+  const border = Math.max(1.5, s * 0.04);
+  return (
+    <>
+      <View
+        style={{
+          position: 'absolute',
+          top: s * 0.6,
+          width: s * 0.09,
+          height: s * 0.34,
+          borderRadius: s * 0.04,
+          backgroundColor: '#FFFFFF',
+          borderWidth: 1,
+          borderColor: 'rgba(0,0,0,0.15)',
+        }}
+      />
+      <View
+        style={{
+          position: 'absolute',
+          top: s * 0.04,
+          width: head,
+          height: head,
+          borderRadius: head / 2,
+          backgroundColor: palette.water,
+          borderWidth: border,
+          borderColor: palette.dark,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: head * 0.7,
+            height: head * 0.7,
+            borderRadius: head * 0.35,
+            borderWidth: Math.max(2, s * 0.06),
+            borderColor: 'rgba(255,255,255,0.85)',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <View
+            style={{
+              width: head * 0.3,
+              height: head * 0.3,
+              borderRadius: head * 0.15,
+              backgroundColor: palette.glow,
+            }}
+          />
+        </View>
+        <Text style={[styles.arrow, { fontSize: s * 0.3 }]}>{vertical ? '↕' : '↔'}</Text>
+      </View>
+    </>
+  );
+}
+
+/** Bombón: dulce envuelto con dos "moños" de papel a los lados. */
+function Bonbon({ s, palette }: { s: number; palette: BottleColor }) {
+  const body = s * 0.52;
+  const twist = s * 0.22;
+  const border = Math.max(1.5, s * 0.04);
+  const twistStyle = {
+    position: 'absolute' as const,
+    top: s * 0.5 - twist / 2,
+    width: twist,
+    height: twist,
+    borderRadius: s * 0.04,
+    backgroundColor: palette.glow,
+    borderWidth: border,
+    borderColor: palette.dark,
+    transform: [{ rotate: '45deg' }],
+  };
+  return (
+    <>
+      <View style={[twistStyle, { left: s * 0.06 }]} />
+      <View style={[twistStyle, { right: s * 0.06 }]} />
+      <View
+        style={{
+          position: 'absolute',
+          top: s * 0.5 - body / 2,
+          width: body,
+          height: body,
+          borderRadius: body / 2,
+          borderWidth: border,
+          borderColor: palette.dark,
+          overflow: 'hidden',
+        }}
+      >
+        <LinearGradient colors={[palette.glow, palette.water, palette.dark]} start={{ x: 0.2, y: 0 }} end={{ x: 0.8, y: 1 }} style={StyleSheet.absoluteFill} />
+        {/* Franjas del envoltorio */}
+        <View style={[styles.wrapStripe, { left: body * 0.3, width: body * 0.1 }]} />
+        <View style={[styles.wrapStripe, { left: body * 0.6, width: body * 0.1 }]} />
+        <View
+          style={{
+            position: 'absolute',
+            top: body * 0.14,
+            left: body * 0.16,
+            width: body * 0.22,
+            height: body * 0.16,
+            borderRadius: body * 0.1,
+            backgroundColor: 'rgba(255,255,255,0.8)',
+          }}
+        />
+      </View>
+    </>
+  );
+}
+
+/** Gomita arcoíris: dulce redondo de todos los colores con chispitas. */
+function RainbowGummy({ s }: { s: number }) {
+  const d = s * 0.7;
+  const sprinkles = [
+    { top: 0.2, left: 0.3, color: '#FFFFFF' },
+    { top: 0.32, left: 0.66, color: '#FFFFFF' },
+    { top: 0.6, left: 0.22, color: '#FFFFFF' },
+    { top: 0.66, left: 0.58, color: '#FFFFFF' },
+    { top: 0.45, left: 0.45, color: '#FFFFFF' },
+  ];
+  return (
+    <View
+      style={{
+        position: 'absolute',
+        top: s * 0.15,
+        width: d,
+        height: d,
+        borderRadius: d / 2,
+        borderWidth: Math.max(2, s * 0.05),
+        borderColor: '#FFFFFF',
+        overflow: 'hidden',
+      }}
+    >
+      <LinearGradient colors={RAINBOW} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+      {sprinkles.map((dot, index) => (
+        <View
+          key={index}
+          style={{
+            position: 'absolute',
+            top: d * dot.top,
+            left: d * dot.left,
+            width: d * 0.12,
+            height: d * 0.06,
+            borderRadius: d * 0.03,
+            backgroundColor: dot.color,
+            transform: [{ rotate: `${index * 50}deg` }],
+          }}
+        />
+      ))}
+    </View>
   );
 }
 
@@ -213,8 +383,15 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.28)',
   },
   glow: { position: 'absolute', top: '4%' },
+  candyBox: { position: 'absolute', top: 0, left: 0, alignItems: 'center' },
   water: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   surface: { position: 'absolute', left: 0, right: 0, opacity: 0.9 },
-  star: { position: 'absolute', alignSelf: 'center', color: '#FFFFFF', fontWeight: '900', textShadowColor: 'rgba(0,0,0,0.25)', textShadowRadius: 2 },
-  sparkle: { position: 'absolute', color: '#FFFFFF', fontWeight: '900', textShadowColor: 'rgba(250,204,21,0.9)', textShadowRadius: 4 },
+  arrow: {
+    position: 'absolute',
+    color: '#FFFFFF',
+    fontWeight: '900',
+    textShadowColor: 'rgba(0,0,0,0.45)',
+    textShadowRadius: 3,
+  },
+  wrapStripe: { position: 'absolute', top: 0, bottom: 0, backgroundColor: 'rgba(255,255,255,0.35)' },
 });

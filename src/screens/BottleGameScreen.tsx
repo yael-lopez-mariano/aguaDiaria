@@ -24,13 +24,16 @@ import {
   Board,
   BOTTLE_LEVELS,
   BottleLevel,
+  ClearStep,
   createBoard,
   findMatches,
   findPossibleMove,
   getScoreStars,
   Pos,
   resolveMatches,
+  resolveSpecialSwap,
   shuffleBoard,
+  SPECIAL_INFO,
   swapCells,
 } from '../constants/bottleGame';
 import { colors } from '../constants/colors';
@@ -58,6 +61,8 @@ interface Popup {
 }
 
 const HINT_DELAY_MS = 6000;
+/** Piezas de muestra en la portada: dos botellas y dos dulces. */
+const HERO_CANDIES = [null, 'lollipopRow', 'rainbow', 'bonbon'] as const;
 /** Fondo de las tarjetas de niveles bloqueados (gris pizarra, legible con texto blanco). */
 const LOCKED_GRADIENT = ['#475569', '#64748B', '#94A3B8'] as const;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -68,8 +73,8 @@ function starsText(stars: number) {
 
 /**
  * "Botellas brillantes": combina 3 o más botellas de agua del mismo color
- * antes de que se acabe el tiempo. Con 4 o más se forma una botella
- * brillante que, al combinarse, explota y limpia su fila y su columna.
+ * antes de que se acabe el tiempo. Las combinaciones grandes dejan dulces
+ * especiales (paleta, bombón y gomita arcoíris; ver constants/bottleGame.ts).
  * Si al terminar el tiempo no llegaste a la meta de puntos, pierdes.
  */
 export default function BottleGameScreen({ onBack, characterId, soundEnabled, onToggleSound }: BottleGameScreenProps) {
@@ -236,18 +241,21 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
 
   // ── Cascadas: limpiar, caer, rellenar y repetir ────────────────────
   const runCascade = useCallback(
-    async (start: Board, preferred: Pos[]) => {
+    async (start: Board, preferred: Pos[], firstStep: ClearStep | null = null) => {
       const gameId = gameIdRef.current;
       let current = start;
       let chain = 1;
+      let pending = firstStep;
       for (;;) {
-        const step = resolveMatches(current, chain, preferred);
+        // El primer paso puede venir de activar dulces al intercambiarlos.
+        const step = pending ?? resolveMatches(current, chain, preferred);
+        pending = null;
         if (!step) break;
         preferred = [];
 
-        if (step.exploded.length > 0) {
+        if (step.activated.length > 0) {
           playGameSound('blast');
-          celebrate('spin');
+          celebrate(step.activated.some((candy) => candy.kind === 'rainbow') ? 'party' : 'spin');
         } else if (step.created.length > 0) {
           playGameSound('shine');
           celebrate('jump');
@@ -258,7 +266,7 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
         const clearedIds = new Set(
           step.cleared.map((pos) => current[pos.row][pos.col]?.id).filter((id): id is number => id !== undefined),
         );
-        // Las botellas que se convierten en brillantes también se encogen antes de cambiar.
+        // Las botellas que se convierten en dulce también se encogen antes de cambiar.
         step.created.forEach(({ pos }) => {
           const id = current[pos.row][pos.col]?.id;
           if (id !== undefined) clearedIds.add(id);
@@ -267,7 +275,14 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
 
         scoreRef.current += step.points;
         setScore(scoreRef.current);
-        showPopup(chain > 1 ? `+${step.points}  ¡Combo x${Math.min(chain, 5)}!` : `+${step.points}`);
+        const candyName = step.created[0] ? SPECIAL_INFO[step.created[0].bottle.special!].name : null;
+        showPopup(
+          chain > 1
+            ? `+${step.points}  ¡Combo x${Math.min(chain, 5)}!`
+            : candyName
+              ? `+${step.points}  ¡${candyName}!`
+              : `+${step.points}`,
+        );
         if (!targetReachedRef.current && scoreRef.current >= level.target) {
           targetReachedRef.current = true;
           setBanner('¡Meta alcanzada! Sigue sumando para más ⭐');
@@ -325,7 +340,9 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
       await sleep(180);
       if (gameId !== gameIdRef.current) return;
 
-      if (findMatches(swapped).length === 0) {
+      // Usar la gomita arcoíris o juntar dos dulces vale aunque no haya línea.
+      const specialStep = resolveSpecialSwap(swapped, a, b);
+      if (!specialStep && findMatches(swapped).length === 0) {
         playGameSound('nope');
         updateBoard(before);
         await sleep(180);
@@ -333,7 +350,7 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
         if (timeUpRef.current) finishGame();
         return;
       }
-      await runCascade(swapped, [a, b]);
+      await runCascade(swapped, [a, b], specialStep);
     },
     [updateBoard, runCascade, finishGame],
   );
@@ -420,13 +437,13 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
             <View style={styles.heroBottles}>
               {[0, 1, 3, 4].map((color, index) => (
                 <View key={color} style={{ width: 44, height: 44 }}>
-                  <WaterBottle color={color} shiny={index === 1} size={44} row={0} col={0} spawnOffset={1} clearing={false} selected={false} hinted={false} />
+                  <WaterBottle color={color} special={HERO_CANDIES[index]} size={44} row={0} col={0} spawnOffset={1} clearing={false} selected={false} hinted={false} />
                 </View>
               ))}
             </View>
             <Text style={styles.heroTitle}>Botellas brillantes</Text>
             <Text style={styles.heroText}>
-              Junta 3 o más botellitas del mismo color. ¡Con 4 o más se forma una botella brillante que explota en cruz!
+              Junta 3 o más botellitas del mismo color. ¡Las combinaciones grandes se convierten en dulces especiales!
             </Text>
             <View style={styles.heroStats}>
               <Text style={styles.heroStat}>⭐ {totalStars}/{BOTTLE_LEVELS.length * 3}</Text>
@@ -478,7 +495,10 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
             <Text style={styles.howToTitle}>Cómo se juega</Text>
             <Text style={styles.howToText}>• Desliza una botella hacia su vecina (o toca una y luego la de al lado) para intercambiarlas.</Text>
             <Text style={styles.howToText}>• El cambio solo vale si forma una fila o columna de 3 o más del mismo color.</Text>
-            <Text style={styles.howToText}>• Con 4 o más en línea aparece una botella brillante ✨: al combinarla limpia toda su fila y su columna.</Text>
+            <Text style={styles.howToText}>• 4 en línea → 🍭 Paleta: al combinarla limpia su fila (↔) o su columna (↕).</Text>
+            <Text style={styles.howToText}>• Forma de L o T → 🍬 Bombón: explota y limpia todo a su alrededor (3×3).</Text>
+            <Text style={styles.howToText}>• 5 en línea → 🌈 Gomita arcoíris: cámbiala con cualquier botella para borrar todas las de ese color.</Text>
+            <Text style={styles.howToText}>• Junta dos dulces especiales para activarlos a la vez.</Text>
             <Text style={styles.howToText}>• Las cascadas multiplican los puntos (hasta x5).</Text>
             <Text style={styles.howToText}>• Llega a la meta antes de que se acabe el tiempo. 2× la meta = ⭐⭐⭐.</Text>
           </View>
@@ -561,7 +581,7 @@ export default function BottleGameScreen({ onBack, characterId, soundEnabled, on
                         <WaterBottle
                           key={bottle.id}
                           color={bottle.color}
-                          shiny={bottle.shiny}
+                          special={bottle.special}
                           size={cell}
                           row={row}
                           col={col}
